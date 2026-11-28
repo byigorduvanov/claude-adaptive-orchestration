@@ -35,6 +35,40 @@ BATCH_CHARS = 60000
 PROMPT_MAX = 1500
 REPLY_MAX = 500
 PROBE_TITLES = re.compile(r"^(Context probe|Measurement probe)", re.I)
+# Headless probes and benchmark arms run from temp dirs: not owner sessions (2026-11-28 review: 9 of 119).
+TEMP_CWD = re.compile(r"^(/private)?/(var/folders|tmp)/")
+# 2026-11-28 review: 3 sessions ran from a folder whose name had a Cyrillic "С" in a Latin word; fold such
+# look-alike letters back to Latin inside a path part that also has Latin letters.
+HOMOGLYPHS = str.maketrans("АВЕКМНОРСТХаеорсухі", "ABEKMHOPCTXaeopcyxi")
+
+
+def fold_cwd(cwd):
+    if not cwd:
+        return cwd
+    parts = [x.translate(HOMOGLYPHS) if re.search(r"[A-Za-z]", x) and re.search(r"[\u0400-\u04FF]", x) else x for x in cwd.split("/")]
+    return "/".join(parts)
+CYR = re.compile(r"[\u0400-\u04FF]")
+LAT = re.compile(r"[A-Za-z]")
+PASTED = re.compile(r"<pasted_content[^>]*>.*?</pasted_content[^>]*>", re.S)
+# Harness lines (errors, limits) are not Claude's prose.
+HARNESS_REPLIES = ("API Error", "Failed to authenticate", "You've hit your", "No response requested", "Prompt is too long", "Credit balance")
+HARNESS_RE = re.compile(r"requires usage credits|out of usage credits")
+TAG_CMD = re.compile(r"<(command-[a-z]+|ide_[a-z_]+)>.*?</\1>", re.S)
+WANTS_ENGLISH = re.compile(r"англійськ|английск|\benglish\b|по-английски", re.I)
+CODE = re.compile(r"```.*?```|`[^`\n]*`|https?://\S+|\S+/\S+", re.S)
+
+
+def lang_miss(prompt, reply):
+    """True when the owner wrote mostly Cyrillic (own words, pasted blocks removed) and the reply prose is mostly Latin."""
+    if not reply or reply.lstrip().startswith(HARNESS_REPLIES) or HARNESS_RE.search(reply[:300]) or WANTS_ENGLISH.search(prompt):
+        return False
+    own = PASTED.sub("", TAG_CMD.sub("", prompt))
+    c, l = len(CYR.findall(own)), len(LAT.findall(own))
+    if c < 5 or c < l:
+        return False
+    prose = CODE.sub("", reply)
+    rc, rl = len(CYR.findall(prose)), len(LAT.findall(prose))
+    return rl >= 40 and rl > 4 * rc
 
 
 def text_of(content):
@@ -117,8 +151,8 @@ def parse(path):
                 uses.append((s, (ts or "")[:10]))
             p = owner_prompt(d)
             if p is not None:
-                if last_reply:
-                    turns.append(last_reply)
+                if prompts:  # one reply slot per prompt, empty when Claude wrote no text, so prompts and turns stay paired
+                    turns.append(last_reply or "")
                     last_reply = None
                 prompts.append(p)
                 calls_since_prompt, edited = 0, False
@@ -150,10 +184,14 @@ def parse(path):
                 for x in content:
                     if isinstance(x, dict) and x.get("type") == "tool_result" and x.get("tool_use_id") in pending_ask:
                         asks.append((pending_ask.pop(x["tool_use_id"]), TAG.sub("", text_of(x.get("content")))[:600]))
-    if last_reply:
-        turns.append(last_reply)
+    if prompts:
+        turns.append(last_reply or "")
+    cwd = fold_cwd(cwd)
+    english_replies = sum(lang_miss(pr, rp) for pr, rp in zip(prompts, turns))
+    no_response = sum(rp.strip().rstrip(".") == "No response requested" for rp in turns)
     return {"prompts": prompts, "turns": turns, "asks": asks, "uses": uses, "title": title, "cwd": cwd, "first": first, "last": last,
-            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "agents": agents}
+            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "agents": agents,
+            "english_replies": english_replies, "no_response": no_response}
 
 
 def cut(s, n):
@@ -171,7 +209,7 @@ def digest(sid, path, p):
     lines.append("")
     for i, pr in enumerate(p["prompts"]):
         lines.append(f"## Owner {i + 1}\n{cut(pr, PROMPT_MAX)}")
-        if i < len(p["turns"]):
+        if i < len(p["turns"]) and p["turns"][i]:
             lines.append(f"### Claude's last text in that turn\n{cut(p['turns'][i], REPLY_MAX)}")
     return "\n".join(lines) + "\n"
 
@@ -210,8 +248,8 @@ def main():
     oldest = min((os.path.getmtime(p) for p in all_paths), default=now.timestamp())
     last_use = {}
     rows = []
-    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "agents": 0}
-    mid_sessions = []
+    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "agents": 0, "english_replies": 0, "no_response": 0}
+    mid_sessions, lang_sessions, no_response_sessions = [], [], []
     window = {p for p in all_paths if os.path.getmtime(p) >= since.timestamp()} | {p for p in hook_paths if os.path.exists(p) and os.path.getmtime(p) >= since.timestamp()}
     for path in all_paths:
         p = parse(path)
@@ -220,7 +258,7 @@ def main():
         for s, day in p["uses"]:
             day = day or dt.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d")
             last_use[s] = max(last_use.get(s, ""), day)
-        if path in window and p["prompts"] and (p["last"] or "9") >= since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M") and not PROBE_TITLES.search(p["title"] or ""):
+        if path in window and p["prompts"] and (p["last"] or "9") >= since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M") and not PROBE_TITLES.search(p["title"] or "") and not TEMP_CWD.match(p["cwd"] or ""):
             sid = os.path.basename(path)[:-6]
             dpath = os.path.join(a.out, "digests", sid + ".md")
             body = digest(sid, path, p)
@@ -230,6 +268,10 @@ def main():
                 asks_total[k] += p[k]
             if p["mid_asks"]:
                 mid_sessions.append(sid)
+            if p["english_replies"]:
+                lang_sessions.append(sid)
+            if p["no_response"]:
+                no_response_sessions.append(sid)
     for path in sub_paths:
         p = parse(path)
         for s, day in (p or {}).get("uses", []):
@@ -277,9 +319,10 @@ def main():
             f.write(f"- {name}: last use {lu or 'never seen'}; SKILL.md modified {created}; {', '.join(skills[name])}{flag}\n")
     summary = {"window_days": a.days, "sessions": len(rows), "batches": len(batches), "skills": len(skills), "unused": unused,
                "history_from": dt.datetime.fromtimestamp(oldest).strftime("%Y-%m-%d"), "hook_sessions_logged": len(hook_paths),
-               **asks_total, "mid_ask_sessions": mid_sessions}
+               **asks_total, "mid_ask_sessions": mid_sessions,
+               "english_reply_sessions": lang_sessions, "no_response_sessions": no_response_sessions}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
-    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} agents={asks_total['agents']} history_from={summary['history_from']} -> {a.out}")
+    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} history_from={summary['history_from']} -> {a.out}")
 
 
 if __name__ == "__main__":

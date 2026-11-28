@@ -59,8 +59,11 @@ flowchart LR
 | Piece | What it does |
 |---|---|
 | [`config/CLAUDE.md`](config/CLAUDE.md) | My global rules: the loop above, model and effort per agent, plan file for big tasks only, proof before "done", Claude owns its skills and memory |
-| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to every owner prompt, so the owner does not have to write them |
+| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction or a long new brief; one line otherwise), so the owner does not have to write them |
 | [`hooks/plan-gate.py`](hooks/plan-gate.py) | Blocks the second worker agent of a session until a plan file exists. One agent, and read-only agents, stay free |
+| [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
+| [`hooks/reply-language.py`](hooks/reply-language.py) | Stop hook: when the owner wrote in Ukrainian and the closing text is English prose, asks once for the closing text in Ukrainian |
+| [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
@@ -116,6 +119,9 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 ├── hooks/
 │   ├── task-contract.py            # UserPromptSubmit: adds the task contract
 │   ├── plan-gate.py                # PreToolUse(Agent): no second worker agent without a plan file
+│   ├── ask-gate.py                 # PreToolUse(AskUserQuestion): no mid-task question with a Recommended option
+│   ├── force-push-gate.py          # PreToolUse(Bash): ask only for a real force-push
+│   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
 │   └── self-improve-log.py         # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
 ├── agents/

@@ -32,6 +32,26 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/ask-gate.py",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/force-push-gate.py",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [
@@ -54,6 +74,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/reply-language.py",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -72,19 +101,8 @@
     "ask": [
       "Bash(git push --force*)",
       "Bash(git push -f*)",
-      "Bash(git push * --force*)",
-      "Bash(git push * -f *)",
-      "Bash(git push * -f)",
-      "Bash(git push * +*)",
-      "Bash(git * push *--force*)",
-      "Bash(git * push * -f*)",
-      "Bash(git * push * +*)",
-      "Bash(git * push -f*)",
-      "Bash(git * push +*)",
       "Bash(git push +*)",
-      "Bash(git push --mirror*)",
-      "Bash(git * push *--mirror*)",
-      "Bash(git push * --mirror*)"
+      "Bash(git push --mirror*)"
     ]
   }
 }
