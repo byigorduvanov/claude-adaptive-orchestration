@@ -69,7 +69,7 @@ cd <this repo> && python3 tests/test_task_contract.py && python3 tests/test_self
 python3 ~/.claude/skills/memory-staleness-audit/scripts/memory_lint.py ~/.claude/projects/<main-project-key>/memory
 ```
 
-Then sync the public repo: copy changed hooks and published skills, scan for private names (hosts, accounts, workspace and project names, emails, IPs) with `git diff` + grep before committing, commit by pathspec, push `main`, and compare `git rev-parse HEAD` with `git ls-remote origin main`. Never publish transcripts, digests, eval cases or memory notes.
+Install hooks with `install -m 755 <repo>/hooks/<name>.py ~/.claude/hooks/` (never `cp -p` from a 644 file: 2026-11-28 three hooks lost the exec bit and were silently off) and run `tests/test_hook_modes.py`, which executes each hook directly as settings.json does. Then sync the public repo: copy changed hooks and published skills, scan for private names (hosts, accounts, workspace and project names, emails, IPs) with `git diff` + grep before committing, commit by pathspec, push `main`, and compare `git rev-parse HEAD` with `git ls-remote origin main`. Never publish transcripts, digests, eval cases or memory notes.
 
 Write `state.json`: `{"last_run": "<date>", "docs_read": "<date>", "changes": <n>, "proposals": <n>}`.
 
