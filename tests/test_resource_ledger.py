@@ -197,7 +197,14 @@ code, out = hook({"hook_event_name": "SessionStart", "session_id": "S5", "cwd": 
 c = ctx(out)
 check("IDLE, no containers" in c and "started outside the ledger" in c and "restore: `cd /w/shop && docker compose up -d`" in c,
       f"idle VM reported + paused restore: {c!r}")
-check(rl._related("/w/shop", "/w/shop/api") and not rl._related("/w/shop", "/w/shopping"), "folder relation by path parts")
+check(rl._within("/w/shop/api", "/w/shop") and not rl._within("/w", "/w/shop") and not rl._within("/w/shopping", "/w/shop"),
+      "paused entries: this folder or below only, by path parts")
+try:
+    os.remove(env["RESOURCE_LEDGER"] + ".noticed")  # let the idle VM fire again, so the output is not empty
+except FileNotFoundError:
+    pass
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S5c", "cwd": "/w"})
+check("IDLE" in ctx(out) and "restore:" not in ctx(out), f"session in the parent folder: report, but no paused restore lines: {ctx(out)!r}")
 cli("forget", rid)
 
 # unknown container, orphan shell, server from a Claude shell: once per day; homebrew daemon never
@@ -287,6 +294,47 @@ for bad in ("", "not json", "[]", '{"hook_event_name":"PostToolUse","tool_name":
             '{"hook_event_name":"Stop"}'):
     p = subprocess.run([HOOK], input=bad, capture_output=True, text=True, env=env)
     check(p.returncode == 0 and p.stdout == "", f"bad input {bad!r}: silent exit 0")
+
+# swap alert and Docker waste: reported once, rate-limited; failed docker df is silent
+def forget_noticed():
+    try:
+        os.remove(env["RESOURCE_LEDGER"] + ".noticed")
+    except FileNotFoundError:
+        pass
+
+
+forget_noticed()
+fakes(ps=VM, docker="abc123\tshop-db-1\tshopx\t/w/shop\tUp 2 hours\tpostgres:16\n")
+for n, v in (("swap.txt", "total = 7168.00M  used = 5761.06M  free = 1406.94M  (encrypted)"),
+             ("top.txt", "PID    COMMAND          MEM\n4402   com.apple.Virtua 5128M\n1106   Claude Helper (R 1164M+\n"),
+             ("df.txt", '{"Reclaimable":"2.084GB (50%)","Type":"Images"}\n{"Reclaimable":"0B (0%)","Type":"Containers"}\n'
+                        '{"Reclaimable":"24.17GB (89%)","Type":"Local Volumes"}\n{"Reclaimable":"2.083GB","Type":"Build Cache"}\n')):
+    with open(os.path.join(fake, n), "w") as f:
+        f.write(v)
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S20", "cwd": "/w"})
+c = ctx(out)
+check("MEMORY: swap 5.6 GB" in c and "com.apple.Virtua 5128M" in c and "Claude Helper (R 1164M" in c, f"swap alert with top users: {c!r}")
+check("DOCKER WASTE: 28.3 GB" in c and "local volumes 24.2 GB" in c, f"docker waste reported: {c!r}")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S21", "cwd": "/w"})
+check("MEMORY" not in ctx(out) and "DOCKER WASTE" not in ctx(out), f"both rate-limited: {ctx(out)!r}")
+forget_noticed()
+for n, v in (("swap.txt", "total = 7168.00M  used = 900.00M  free = 6268.00M"), ("df.txt", "FAIL")):
+    with open(os.path.join(fake, n), "w") as f:
+        f.write(v)
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S22", "cwd": "/w"})
+check("MEMORY" not in ctx(out) and "DOCKER WASTE" not in ctx(out), f"low swap, failed df: silent: {ctx(out)!r}")
+# swap alert but top gives nothing: no empty "Biggest users", and not locked out
+forget_noticed()
+for n, v in (("swap.txt", "total = 7168.00M  used = 5761.06M  free = 1406.94M"), ("top.txt", ""), ("df.txt", "")):
+    with open(os.path.join(fake, n), "w") as f:
+        f.write(v)
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S23", "cwd": "/w"})
+check("MEMORY" not in ctx(out), f"swap alert without top names: held back: {ctx(out)!r}")
+with open(os.path.join(fake, "top.txt"), "w") as f:
+    f.write("PID COMMAND MEM\n4402   com.apple.Virtua 1.2G-\n77   tiny 512K\n")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S24", "cwd": "/w"})
+check("MEMORY" in ctx(out) and "com.apple.Virtua 1.2G" in ctx(out) and "tiny 512K" in ctx(out), f"swap alert next time, G/K/- parsed: {ctx(out)!r}")
+check(abs(rl._size_gb("512.2MB (10%)") - 0.5122) < 1e-6 and rl._size_gb("0B (0%)") == 0 and rl._size_gb("1.2TB") == 1200, "size parse")
 
 check(rl.parse_etime("03-19:49:26") == 3 * 86400 + 19 * 3600 + 49 * 60 + 26 and rl.parse_etime("05:24") == 324, "etime parse")
 print(f"resource-ledger: {count} cases, {failures} failures")

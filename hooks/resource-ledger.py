@@ -16,6 +16,8 @@ Hook modes (event from the input's hook_event_name; always exits 0, silent when 
   things outside the ledger (containers, orphaned Claude shells, servers started from Claude shells), each
   at most once per NOTICE_S (STALE / idle VM: STALE_NOTICE_S). A probe that fails (docker CLI timeout) is
   "unknown": nothing is marked gone and no VM is called idle.
+  It also warns when swap passes SWAP_ALERT_MB (with the biggest memory users) and, weekly, when Docker
+  holds more than DOCKER_WASTE_GB of reclaimable volumes, build cache and images.
 
 CLI (session id from $CLAUDE_CODE_SESSION_ID):
   resource-ledger.py scan                      full report, stale or not
@@ -49,6 +51,12 @@ START_TOL_S = 5  # pid reuse guard: recorded start time vs ps etime
 PAUSED_SHOW_S = 7 * 86400
 NOTICE_S = 86400  # a thing outside the ledger is reported again only after this long
 STALE_NOTICE_S = 6 * 3600  # STALE entries and an idle VM: repeated at most this often
+SWAP_ALERT_MB = 3072  # swap this full means the Mac is short of RAM (2026-11-30: 5.7 of 7 GB, machine lagging)
+# "Reclaimable" only means not attached to a running container, so caches that builds reuse daily count too
+# (2026-11-30: 8.3 GB in normal work, 28 GB with stale caches): only a pile that size is worth a word.
+DOCKER_WASTE_GB = 15.0
+DOCKER_WASTE_NOTICE_S = 7 * 86400
+SCAN_BUDGET_S = 8  # after this, optional probes (top, docker df, VM footprint) are skipped
 SELF = "~/.claude/hooks/resource-ledger.py"
 DOCKER_VM_MARKS = ("limactl hostagent", "com.docker.backend", "OrbStack Helper")
 VM_MEM_MARKS = ("com.apple.Virtualization.VirtualMachine", "qemu-system")
@@ -306,6 +314,52 @@ class Probe:
             if total:
                 return int(total)
         return sum(p["rss"] for p in vms) // 1024
+
+
+def _size_gb(text):
+    m = re.match(r"^\s*([\d.]+)\s*([kKMGT]?B)", text or "")
+    if not m:
+        return 0.0
+    return float(m.group(1)) * {"B": 1e-9, "kB": 1e-6, "KB": 1e-6, "MB": 1e-3, "GB": 1.0, "TB": 1e3}[m.group(2)]
+
+
+def swap_mb():
+    raw = _fake("swap.txt")
+    if raw is None:
+        raw = _run(["sysctl", "-n", "vm.swapusage"], 1) or ""
+    m = re.search(r"used = ([\d.]+)M", raw)
+    return float(m.group(1)) if m else None
+
+
+def top_memory(n=5):
+    """[(name, 'NNNM')] of the biggest memory users by footprint (ps RSS misses VM guest memory)."""
+    raw = _fake("top.txt")
+    if raw is None:
+        raw = _run(["top", "-l", "1", "-o", "mem", "-n", str(n), "-stats", "pid,command,mem"], 3) or ""
+    out = []
+    for line in raw.splitlines():
+        m = re.match(r"^\s*(\d+)\s+(.+?)\s+([\d.]+[BKMG])[+-]?\s*$", line)
+        if m:
+            out.append((m.group(2).strip(), m.group(3)))
+    return out[:n]
+
+
+def docker_waste():
+    """{type: reclaimable GB} for Local Volumes, Build Cache, Images; None when the docker CLI failed."""
+    raw = _fake("df.txt")
+    if raw is None:
+        raw = _run(["docker", "system", "df", "--format", "{{json .}}"], 3)
+    if raw is None or raw.strip() == "FAIL":
+        return None
+    out = {}
+    for line in raw.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("Type") in ("Local Volumes", "Build Cache", "Images"):
+            out[r["Type"]] = _size_gb(r.get("Reclaimable", ""))
+    return out
 
 
 def alive(entry, probe):
@@ -785,12 +839,12 @@ def on_stop(data):
 
 # ---------- scan (SessionStart / UserPromptSubmit / CLI) ----------
 
-def _related(a, b):
+def _within(inner, outer):
+    """inner is outer or below it."""
     try:
-        c = os.path.commonpath([os.path.abspath(a), os.path.abspath(b)])
+        return os.path.commonpath([os.path.abspath(inner), os.path.abspath(outer)]) == os.path.abspath(outer)
     except ValueError:
         return False
-    return c in (os.path.abspath(a), os.path.abspath(b))
 
 
 def owner_active(s, t):
@@ -809,7 +863,8 @@ def scan(session_id=None, cwd=None, full=False):
     claimed_projects, claimed_containers, claimed_pids, vm_claimed = set(), set(), set(), False
     for s in state.values():
         if s["status"] == "paused":
-            if t - (s.get("paused_at") or 0) < PAUSED_SHOW_S and cwd and s.get("cwd") and _related(cwd, s["cwd"]):
+            # Only entries of this folder or a folder above it: a session in ~/work is not shown every subproject's.
+            if t - (s.get("paused_at") or 0) < PAUSED_SHOW_S and cwd and s.get("cwd") and _within(cwd, s["cwd"]):
                 paused_l.append(s)
             continue
         if s["status"] != "running":
@@ -855,38 +910,56 @@ def scan(session_id=None, cwd=None, full=False):
         if from_claude or stray:
             servers.append((p, sorted(set(addrs))[:2]))
     idle_vm = bool(vms) and docker_known and not containers
+    # Optional probes stop once SCAN_BUDGET_S is spent, so the hook ends well inside its 15 s timeout.
+    in_budget = lambda: time.time() - t < SCAN_BUDGET_S
+    seen = noticed() if not full else {}
+    fresh = lambda k, gap=NOTICE_S: full or t - seen.get(k, 0) >= gap
+    sw = swap_mb()
+    swap_alert = sw is not None and sw >= SWAP_ALERT_MB and fresh("swap", STALE_NOTICE_S)
+    top = top_memory() if swap_alert and in_budget() else []
+    if not top:
+        swap_alert = full and swap_alert  # no names to give: say it next time rather than lock it out for 6 h
+    waste, waste_failed = None, False
+    if vms and docker_known and fresh("docker-waste", DOCKER_WASTE_NOTICE_S) and fresh("docker-df-failed", STALE_NOTICE_S) \
+            and in_budget():
+        waste = docker_waste()
+        waste_failed = waste is None
+    waste_gb = sum(waste.values()) if waste else 0.0
+    waste_alert = waste_gb >= DOCKER_WASTE_GB
 
     if not full:
         # Repeats are rate-limited, so every new session does not say the same thing again.
-        seen = noticed()
-        fresh = lambda k, gap=NOTICE_S: t - seen.get(k, 0) >= gap
         stale = [s for s in stale if fresh("stale:" + s["id"], STALE_NOTICE_S)]
         idle_vm = idle_vm and fresh("idle-vm", STALE_NOTICE_S)
         unknown_ct = [c for c in unknown_ct if fresh("ct:" + c["name"])]
         orphans = [p for p in orphans if fresh(f"orphan:{p['pid']}:{_h(p['cmd'])}")]
         servers = [(p, a) for p, a in servers if fresh(f"srv:{p['pid']}:{_h(p['cmd'])}")]
         pool = pool if pool and fresh("pool:" + ",".join(str(p["pid"]) for p in pool)) else []
-        if not (stale or unknown_ct or orphans or pool or servers or idle_vm):
+        if waste_failed:
+            mark_noticed(["docker-df-failed"])  # a slow docker df is not retried on every session start
+        if not (stale or unknown_ct or orphans or pool or servers or idle_vm or swap_alert or waste_alert):
             return None
-        mark_noticed(["stale:" + s["id"] for s in stale] + (["idle-vm"] if idle_vm else []) +
-                     ["ct:" + c["name"] for c in unknown_ct] +
-                     [f"orphan:{p['pid']}:{_h(p['cmd'])}" for p in orphans] +
-                     [f"srv:{p['pid']}:{_h(p['cmd'])}" for p, _ in servers] +
-                     (["pool:" + ",".join(str(p["pid"]) for p in pool)] if pool else []))
 
     out = []
-    swap = "" if os.environ.get("RESOURCE_FAKE_DIR") else (_run(["sysctl", "-n", "vm.swapusage"], 1) or "")
-    m = re.search(r"used = ([\d.]+)M", swap)
     head = "Long-running resources on this machine"
-    if m:
-        head += f" (swap used {float(m.group(1)) / 1024:.1f} GB)"
+    if sw is not None:
+        head += f" (swap used {sw / 1024:.1f} GB)"
     out.append(head + ":")
+    if swap_alert:
+        users = ", ".join(f"{name} {mem}" for name, mem in top)
+        out.append(f"- MEMORY: swap {sw / 1024:.1f} GB used, the Mac is short of RAM." + (f" Biggest users: {users}." if users else "") + " "
+                   "Pause what is not needed (the ledger's STALE entries first); skill mac-slowdown-triage has the full check.")
+    if waste_alert:
+        parts = ", ".join(f"{k.lower()} {v:.1f} GB" for k, v in waste.items() if v >= 0.1)
+        out.append(f"- DOCKER WASTE: {waste_gb:.1f} GB reclaimable ({parts}). `docker system df -v` lists them; reclaimable includes caches recent builds reuse, so name only stale ones. Deleting is "
+                   "deleting the owner's files: ask once with the exact list; on Colima then run `colima ssh -- sudo fstrim -v /mnt/lima-colima` "
+                   "so macOS gets the space back.")
     if vms:
         if not docker_known:
             state_txt = "docker CLI did not answer, containers unknown"
         else:
             state_txt = "IDLE, no containers" if not containers else f"{len(containers)} container(s)"
-        mb = probe.vm_mb()
+        mb = probe.vm_mb() if in_budget() else 0
         out.append(f"- Docker VM running {ago(max(p['age'] for p in vms))}" + (f", VMs use {mb} MB" if mb else "") +
                    f", {state_txt}" + ("" if vm_claimed else "; started outside the ledger"))
     for s in stale:
@@ -913,6 +986,13 @@ def scan(session_id=None, cwd=None, full=False):
         "command. Anything not in the ledger (an IDLE VM included): name it once in your closing message with a "
         f"recommendation, stop it only after the owner's yes, or `{SELF} add ... --why` it if it stays. "
         "Never remove volumes, images or data without asking.")
+    if not full:
+        mark_noticed(["stale:" + s["id"] for s in stale] + (["idle-vm"] if idle_vm else []) +
+                     ["ct:" + c["name"] for c in unknown_ct] +
+                     [f"orphan:{p['pid']}:{_h(p['cmd'])}" for p in orphans] +
+                     [f"srv:{p['pid']}:{_h(p['cmd'])}" for p, _ in servers] +
+                     (["pool:" + ",".join(str(p["pid"]) for p in pool)] if pool else []) +
+                     (["swap"] if swap_alert else []) + (["docker-waste"] if waste_alert else []))
     return "\n".join(out)
 
 
