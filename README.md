@@ -327,6 +327,8 @@ The owner's original decisions for this loop: [docs/SPEC-self-evolving-setup.md]
 
 Where the setup stands against Anthropic's docs, row by row with links and dates: [docs/best-practice-audit-2026-11.md](docs/best-practice-audit-2026-11.md).
 
+Memory: which plugins exist (session, graph, code-graph), what benchmarks actually show, and why this setup keeps two layers (Markdown files + one searchable journal): [docs/memory-options-2026-11.md](docs/memory-options-2026-11.md). Setting up a folder of many repos (root map, path rules, one memory, fast tests), with measurements: [docs/multi-repo-workspace.md](docs/multi-repo-workspace.md).
+
 ## Українською
 
 **Що це.** Так у мене налаштований Claude Code. Одна сесія за замовчуванням, доказ перед словом «готово» і короткі промпти: правила додає hook, а модель сама шукає факти й питає лише те, що знає тільки власник.
