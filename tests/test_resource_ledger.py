@@ -37,6 +37,7 @@ def short(r):
 D = [
     ("colima start --cpu 4 --memory 3", False, [("vm", {"ps": "_lima/colima/"})]),
     ("colima start -p big", False, [("vm", {"ps": "_lima/colima-big/"})]),
+    ("colima start 2>&1 | tail -4", False, [("vm", {"ps": "_lima/colima/"})]),
     ("limactl start default", False, [("vm", {"ps": "_lima/default/"})]),
     ("open -a Docker", False, [("vm", {"ps": "com.docker.backend"})]),
     ("cd /w/shop && docker compose up -d", False, [("compose", None, "/w/shop")]),

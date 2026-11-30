@@ -567,6 +567,7 @@ def detect(command, cwd, background, stdout="", env=None):
     segs = split_cmd(command)
     for seg, bg in segs:
         tok, envp = _strip_prefix(_tokens(seg))
+        tok = _no_redirects(tok)  # `colima start 2>&1`: a redirect is not an argument (2026-11-30: profile "2>&1")
         bg = bg or background
         if not tok:
             continue
