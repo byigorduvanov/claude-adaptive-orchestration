@@ -20,7 +20,7 @@ No tier above `high`; `low` can miss a second fill/close path. Unsure: cheaper f
 Work in one session by default. Add an agent only when evidence supports it.
 On every task message you build the workflow yourself; I will not tell you whether to use a file, agents, which agents, or how. The loop (Anthropic's, sources in the public repo `docs/anthropic-workflow.md`):
 1. Read the request, then look in code, logs, memory and git. Name the check that will prove done.
-2. Ask only what you can't find there, all in your first reply, then work to the end (see Speed). Vague or big task: interview me, write my answers into the plan file, build in a fresh session.
+2. Ask only what you can't find there, all in your first reply, then work to the end (see Speed). A new or unclear task starts with skill `task-kickoff` (brief, every question up front, proof recipe). Vague or big task: interview me, write my answers into the plan file, build in a fresh session.
 3. Say the shape in 1–2 lines: what proves done, what runs at once, what is expensive to get wrong; for research, a backtest or a build also the scope you assume (period, venues, metric, repo), so I can correct it in one word. Solo is the default; no plan mode.
 4. Small steps, each followed by its check.
 5. Verify: quote the command and its output. Large diffs and every change to hooks, settings or global rules get a fresh reviewer that never saw this conversation (`reviewer`, or `critical-reviewer` on money paths) with the files and the intent, not your conclusions, "skip style": on top of breaking it yourself, not instead of it. Done means proven: the command and its output, or a record/trade id and log line.

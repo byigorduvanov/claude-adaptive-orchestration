@@ -69,6 +69,7 @@ flowchart LR
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
+| [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or unclear task: look first, an 8-line brief (understood / will do / won't do / done when / assumptions), every open question in one block up front, answers saved, then work to a proven end. A mid-task question must be unanswered, uncheckable and expensive to guess. Learns new forks from each mid-task question. On 3 real misread-goal prompts it tied plain Opus with project skills (2026-11-30): its value is the fixed brief and the learning list, measured weekly |
 | [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | A weekly lint of memory notes: old hosts and accounts stated as current, relative dates, overdue rechecks, passed `expires:` dates. It fixes or archives on its own and never deletes. The same script lints a markdown vault (`index.md`, subfolders, wikilinks) and can require a date and source on every fact and refuse card numbers and passwords |
 | [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md) and [`hooks/self-improve-log.py`](hooks/self-improve-log.py) | The setup maintains itself: a hook logs which skills are used and which sessions ran, and a weekly run reads the week, turns the owner's corrections into skills and memory, archives dead skills, counts mid-task questions, and re-checks Anthropic's docs |
 | [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before the first message (tool schemas, skills, `CLAUDE.md`, hooks) and proves a trim worked. Findings: [docs/context-budget.md](docs/context-budget.md) |
@@ -173,7 +174,7 @@ mkdir -p ~/.claude/agents ~/.claude/hooks ~/.claude/skills ~/.claude/evals/criti
 mkdir -p ~/.claude/agent-memory/critical-reviewer
 cp agents/*.md ~/.claude/agents/
 cp hooks/*.py ~/.claude/hooks/ && chmod +x ~/.claude/hooks/*.py
-cp -R skills/reviewer-evals skills/memory-staleness-audit skills/setup-self-improve skills/claude-context-budget-probe ~/.claude/skills/
+cp -R skills/task-kickoff skills/reviewer-evals skills/memory-staleness-audit skills/setup-self-improve skills/claude-context-budget-probe ~/.claude/skills/
 cp evals/run.py ~/.claude/evals/critical-reviewer/
 cp config/reviewer-memory.example.md ~/.claude/agent-memory/critical-reviewer/MEMORY.md
 
