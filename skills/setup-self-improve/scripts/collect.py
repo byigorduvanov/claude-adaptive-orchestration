@@ -53,6 +53,13 @@ PASTED = re.compile(r"<pasted_content[^>]*>.*?</pasted_content[^>]*>", re.S)
 # Harness lines (errors, limits) are not Claude's prose.
 HARNESS_REPLIES = ("API Error", "Failed to authenticate", "You've hit your", "No response requested", "Prompt is too long", "Credit balance")
 HARNESS_RE = re.compile(r"requires usage credits|out of usage credits")
+# 2026-11-30 audit: every "No response requested." of the week to 11-30 (7 of 7) was written by the app itself
+# (model "<synthetic>") when it resumed a session that an app restart had cut mid-tool-call, not by Claude ignoring
+# the owner. Those are counted as `restarts`; `no_response` keeps only a real model's reply.
+SYNTHETIC = "<synthetic>"
+# The hook each per-turn miss is enforced by: a hit older than the installed hook file is the baseline it was
+# written against, not a hole in it (2026-11-30: all 4 mid_recommended and both english_replies predated their hooks).
+HOOKS = {"mid_recommended": "ask-gate.py", "english_replies": "reply-language.py"}
 TAG_CMD = re.compile(r"<(command-[a-z]+|ide_[a-z_]+)>.*?</\1>", re.S)
 WANTS_ENGLISH = re.compile(r"англійськ|английск|\benglish\b|по-английски", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]*`|https?://\S+|\S+/\S+", re.S)
@@ -125,6 +132,7 @@ def parse(path):
     last_reply = None
     calls_since_prompt, early_asks, mid_asks, agents = 0, 0, 0, 0
     edited, mid_recommended = False, 0
+    mid_rec_at, restarts, reply_ts, turn_ts = [], 0, "", []
     try:
         f = open(path, encoding="utf-8", errors="ignore")
     except OSError:
@@ -153,18 +161,24 @@ def parse(path):
             if p is not None:
                 if prompts:  # one reply slot per prompt, empty when Claude wrote no text, so prompts and turns stay paired
                     turns.append(last_reply or "")
+                    turn_ts.append(reply_ts if last_reply else "")
                     last_reply = None
                 prompts.append(p)
                 calls_since_prompt, edited = 0, False
                 continue
             msg = d.get("message") or {}
             content = msg.get("content")
+            if (d.get("type") == "assistant" and isinstance(content, list) and msg.get("model") == SYNTHETIC
+                    and text_of(content).strip().rstrip(".") == "No response requested"):
+                restarts += bool(prompts)  # the app's own line after a restart cut the turn: not Claude's reply
+                continue
             if d.get("type") == "assistant" and isinstance(content, list):
                 for x in content:
                     if not isinstance(x, dict):
                         continue
                     if x.get("type") == "text" and x.get("text", "").strip():
                         last_reply = x["text"].strip()
+                        reply_ts = ts or ""
                     if x.get("type") == "tool_use":
                         calls_since_prompt += 1
                         agents += x.get("name") == "Agent"
@@ -175,7 +189,9 @@ def parse(path):
                         if edited or calls_since_prompt > MID_ASK_CALLS:
                             mid_asks += 1
                             labels = json.dumps((x.get("input") or {}).get("questions") or [], ensure_ascii=False)
-                            mid_recommended += "Recommended" in labels or "Рекоменд" in labels
+                            if "Recommended" in labels or "Рекоменд" in labels:
+                                mid_recommended += 1
+                                mid_rec_at.append(ts or "")
                         else:
                             early_asks += 1
                         qs = (x.get("input") or {}).get("questions") or []
@@ -186,12 +202,15 @@ def parse(path):
                         asks.append((pending_ask.pop(x["tool_use_id"]), TAG.sub("", text_of(x.get("content")))[:600]))
     if prompts:
         turns.append(last_reply or "")
+        turn_ts.append(reply_ts if last_reply else "")
     cwd = fold_cwd(cwd)
-    english_replies = sum(lang_miss(pr, rp) for pr, rp in zip(prompts, turns))
+    lang_at = [t for pr, rp, t in zip(prompts, turns, turn_ts) if lang_miss(pr, rp)]  # stamped with the reply, which the hook judged
+    english_replies = len(lang_at)
     no_response = sum(rp.strip().rstrip(".") == "No response requested" for rp in turns)
     return {"prompts": prompts, "turns": turns, "asks": asks, "uses": uses, "title": title, "cwd": cwd, "first": first, "last": last,
             "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "agents": agents,
-            "english_replies": english_replies, "no_response": no_response}
+            "english_replies": english_replies, "no_response": no_response, "restarts": restarts,
+            "hits_at": {"mid_recommended": mid_rec_at, "english_replies": lang_at}}
 
 
 def cut(s, n):
@@ -248,8 +267,16 @@ def main():
     oldest = min((os.path.getmtime(p) for p in all_paths), default=now.timestamp())
     last_use = {}
     rows = []
-    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "agents": 0, "english_replies": 0, "no_response": 0}
-    mid_sessions, lang_sessions, no_response_sessions = [], [], []
+    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "agents": 0, "english_replies": 0, "no_response": 0, "restarts": 0}
+    mid_sessions, lang_sessions, no_response_sessions, restart_sessions = [], [], [], []
+    hook_dir = os.path.join(HOME, ".claude", "hooks")
+    hook_since = {}
+    for k, name in HOOKS.items():
+        try:
+            hook_since[k] = dt.datetime.fromtimestamp(os.path.getmtime(os.path.join(hook_dir, name)), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        except OSError:
+            hook_since[k] = None  # no hook installed: every hit is a miss of the text rule
+    after_hook = {k: [] for k in HOOKS}
     window = {p for p in all_paths if os.path.getmtime(p) >= since.timestamp()} | {p for p in hook_paths if os.path.exists(p) and os.path.getmtime(p) >= since.timestamp()}
     for path in all_paths:
         p = parse(path)
@@ -272,6 +299,11 @@ def main():
                 lang_sessions.append(sid)
             if p["no_response"]:
                 no_response_sessions.append(sid)
+            if p["restarts"]:
+                restart_sessions.append(sid)
+            for k, stamps in p["hits_at"].items():
+                # a hit with no timestamp counts as after the hook: a miss report errs toward showing it
+                after_hook[k] += [f"{sid} {t[:16] or '?'}" for t in stamps if not hook_since[k] or not t or t[:19] >= hook_since[k]]
     for path in sub_paths:
         p = parse(path)
         for s, day in (p or {}).get("uses", []):
@@ -320,9 +352,11 @@ def main():
     summary = {"window_days": a.days, "sessions": len(rows), "batches": len(batches), "skills": len(skills), "unused": unused,
                "history_from": dt.datetime.fromtimestamp(oldest).strftime("%Y-%m-%d"), "hook_sessions_logged": len(hook_paths),
                **asks_total, "mid_ask_sessions": mid_sessions,
-               "english_reply_sessions": lang_sessions, "no_response_sessions": no_response_sessions}
+               "english_reply_sessions": lang_sessions, "no_response_sessions": no_response_sessions,
+               "restart_sessions": restart_sessions, "hook_installed": hook_since,
+               **{k + "_after_hook": v for k, v in after_hook.items()}}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
-    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} history_from={summary['history_from']} -> {a.out}")
+    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} restarts={asks_total['restarts']} mid_recommended_after_hook={len(after_hook['mid_recommended'])} english_replies_after_hook={len(after_hook['english_replies'])} history_from={summary['history_from']} -> {a.out}")
 
 
 if __name__ == "__main__":

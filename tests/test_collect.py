@@ -66,7 +66,10 @@ def write(proj_dir, sid, cwd, pairs):
     with open(os.path.join(proj_dir, sid + ".jsonl"), "w") as f:
         for pr, rp in pairs:
             f.write(json.dumps({"type": "user", "timestamp": now, "cwd": cwd, "message": {"content": pr}}) + "\n")
-            f.write(json.dumps({"type": "assistant", "timestamp": now, "message": {"content": [{"type": "text", "text": rp}]}}) + "\n")
+            if isinstance(rp, tuple):  # (model, text): an app-written line such as "<synthetic>"
+                f.write(json.dumps({"type": "assistant", "timestamp": now, "message": {"model": rp[0], "content": [{"type": "text", "text": rp[1]}]}}) + "\n")
+            else:
+                f.write(json.dumps({"type": "assistant", "timestamp": now, "message": {"content": [{"type": "text", "text": rp}]}}) + "\n")
 
 
 write(os.path.join(home, ".claude", "projects", "-private-var-folders-x-T-tmp-abc"), "probe", "/private/var/folders/x/T/tmp.abc", [("ok?", "ok")])
@@ -76,13 +79,30 @@ write(os.path.join(home, ".claude", "projects", "-Users-me-work-cas"), "s2", "/U
     ("перевір ще раз будь ласка", "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND) and retry later please"),
     ("Background: an English brief pasted by another session asks to finish the work", "All agents have finished and every test passes now, nothing is committed yet."),
     ("зроби звіт", "Готово: `make check` passed, see https://example.com/run/1 and ~/work/app/report.md for details."),
+    ("продовжуй тест", ("<synthetic>", "No response requested.")),
 ])
+# s3: reply-language installed before this English reply (a real hook miss); an app-written API error after an
+# English reply stays the turn's last text, so it is not a language miss (reviewer 2026-11-30).
+write(os.path.join(home, ".claude", "projects", "-Users-me-work-cas"), "s3", "/Users/me/work/cas", [
+    ("зроби це будь ласка", "Done: the export has exactly one entry point now. It reads the queue and writes the report."),
+    ("продовжуй будь ласка", "Done: the export has exactly one entry point now. It reads the queue and writes the report."),
+])
+with open(os.path.join(home, ".claude", "projects", "-Users-me-work-cas", "s3.jsonl"), "a") as f:
+    f.write(json.dumps({"type": "assistant", "timestamp": now, "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: boom, the server went away and the request could not finish"}]}}) + "\n")
+# 2026-11-30 audit: ask-gate installed after the mid-task question (hit = baseline), reply-language not installed (hit counts).
+os.makedirs(os.path.join(home, ".claude", "hooks"))
+gate = os.path.join(home, ".claude", "hooks", "ask-gate.py")
+open(gate, "w").write("#")
+os.utime(gate, (time.time() + 3600, time.time() + 3600))
+lang_hook = os.path.join(home, ".claude", "hooks", "reply-language.py")
+open(lang_hook, "w").write("#")
+os.utime(lang_hook, (time.time() - 3600, time.time() - 3600))
 
 out = os.path.join(home, "out")
 r = subprocess.run([sys.executable, SCRIPT, "--days", "7", "--out", out], capture_output=True, text=True, env=dict(os.environ, HOME=home))
 check(r.returncode == 0, f"exit {r.returncode} {r.stderr[-300:]}")
 summary = json.load(open(os.path.join(out, "summary.json")))
-check(summary["sessions"] == 2, f"sessions {summary['sessions']} (observer and temp-dir probe must be skipped)")
+check(summary["sessions"] == 3, f"sessions {summary['sessions']} (observer and temp-dir probe must be skipped)")
 check(summary["unused"] == ["dead-skill"], f"unused {summary['unused']} (used, subagent-used and new skills are not unused)")
 dig = open(os.path.join(out, "digests", "s1.md")).read()
 check("я ж казав без gate" in dig and "system-reminder" not in dig, "owner prompt kept, reminder stripped")
@@ -93,9 +113,13 @@ check(open(os.path.join(out, "batches.txt")).read().count("batch ") >= 1, "batch
 check((summary["early_asks"], summary["mid_asks"], summary.get("mid_recommended"), summary["agents"]) == (1, 1, 1, 1),
       f"asks early/mid/mid_rec/agents {summary.get('early_asks')}/{summary.get('mid_asks')}/{summary.get('mid_recommended')}/{summary.get('agents')} (before any edit = early, after an Edit = mid, with a Recommended option)")
 check(summary["mid_ask_sessions"] == ["s1"], f"mid_ask_sessions {summary.get('mid_ask_sessions')}")
-check(summary.get("english_replies") == 1 and summary.get("english_reply_sessions") == ["s2"],
-      f"english_replies {summary.get('english_replies')} (only the English reply to 'продовжуй'; not the API error, not the English brief, not Ukrainian prose with code/paths)")
-check(summary.get("no_response") == 1 and summary.get("no_response_sessions") == ["s2"], f"no_response {summary.get('no_response')}")
+check(summary.get("english_replies") == 2 and sorted(summary.get("english_reply_sessions")) == ["s2", "s3"],
+      f"english_replies {summary.get('english_replies')} (s2: only the English reply to 'продовжуй'; not the API error, not the English brief, not Ukrainian prose with code/paths; s3: the first turn only, the second ends in an app API error)")
+check(summary.get("no_response") == 1 and summary.get("no_response_sessions") == ["s2"], f"no_response {summary.get('no_response')} (the app's <synthetic> line is not counted)")
+check(summary.get("restarts") == 1 and summary.get("restart_sessions") == ["s2"], f"restarts {summary.get('restarts')} (<synthetic> 'No response requested.' after an app restart)")
+check(summary.get("mid_recommended_after_hook") == [], f"mid_recommended_after_hook {summary.get('mid_recommended_after_hook')} (hit older than the installed ask-gate)")
+check(len(summary.get("english_replies_after_hook") or []) == 2,
+      f"english_replies_after_hook {summary.get('english_replies_after_hook')} (reply-language installed an hour before both hits: both count)")
 check("/Users/me/work/Claude-AI" in open(os.path.join(out, "sessions.md")).read(), "Cyrillic look-alike letter in a folder name folded to Latin")
-print(f"collect: 13 checks, {failures} failed")
+print(f"collect: 16 checks, {failures} failed")
 sys.exit(1 if failures else 0)
