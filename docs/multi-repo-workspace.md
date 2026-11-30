@@ -24,7 +24,7 @@ Setup for sessions started in a folder that is not itself a git repo but holds ~
 | Headless session answering 3 typical questions (where is order size decided, how does a change reach staging/prod, which repos are live) | 10 turns, $0.21, 38 s | 1 turn, $0.16, 15 s |
 | Session started inside a repo: its auto-memory dir | the repo's own (orphaned) | the root memory dir (probe printed it + the root index's first line) |
 | Rust tests on the Mac | not possible (`cargo check` fails on Linux-only libc) | cold 875 s, warm 40 s (743 passed), one filter 1 s |
-| Startup context of a root session | 49,944 tokens | not re-measured; the root map adds ~5.8k chars (~2k tokens) |
+| Startup context of a root session | 49,944 tokens | 52,793 tokens (+5.7 %; the root map is 2.2k of it) |
 
 ## Gotchas found by the reviewer
 - Root `.claude/rules/` and root project settings do not reach a session started inside a repo or in a worktree outside the folder: put the essential rules into the repo's own CLAUDE.md, and make hooks global.
