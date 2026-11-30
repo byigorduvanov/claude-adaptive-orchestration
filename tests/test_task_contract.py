@@ -70,7 +70,13 @@ for cwd, expected in OWN:
     if r.returncode != 0 or not ok:
         failures += 1
         print("FAIL project contract", cwd, "exit", r.returncode, repr(r.stdout[:60]))
-# once per session: later short prompts get one line; a compaction or a long new brief gets the full text again;
+# default contract is for any code repo: no trading words (trading repos carry their own .claude/task-contract.md)
+r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "fix this", "cwd": tempfile.mkdtemp()}), capture_output=True, text=True)
+for word in ("trade", "exchange", "order size", "tick"):
+    if word in r.stdout.lower():
+        failures += 1
+        print("FAIL default contract mentions", word)
+# once per session: later prompts get one line; only a compaction prints the full text again;
 # the context notice repeats only every 150k (2026-11-28 review)
 def hist(*events, tokens=90000):
     f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
@@ -89,7 +95,7 @@ ONCE = [
     ("продовжуй", hist(), "full", False),
     ("продовжуй", hist("contract"), "short", False),
     ("продовжуй", hist("contract", "compact"), "full", False),
-    (LONG, hist("contract"), "full", False),
+    (LONG, hist("contract"), "short", False),  # a long prompt no longer re-prints (2026-11-30: 21x in one planning chat)
     ("продовжуй", hist("contract", "notice400", tokens=420000), "short", False),
     ("продовжуй", hist("contract", "notice400", tokens=560000), "short", True),
     ("продовжуй", hist("contract", "notice400", "compact", tokens=380000), "full", True),
@@ -102,5 +108,14 @@ for prompt, path, want, notice in ONCE:
     if r.returncode != 0 or got != want or has_notice != notice:
         failures += 1
         print("FAIL once", prompt[:20], want, notice, "->", got, has_notice)
-print(f"{len(CASES) + len(CTX) + len(OWN) + len(ONCE)} cases, {failures} failures")
+# a session that moves between folders with different contracts gets the new folder's full text once
+other = tempfile.mkdtemp(); os.makedirs(os.path.join(other, ".claude"))
+open(os.path.join(other, ".claude", "task-contract.md"), "w").write("Trading task contract (ignore for a plain question or conversation):\n1. trade id\n7. x\n")
+moved = hist("contract")
+r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "fix this", "cwd": other, "transcript_path": moved}), capture_output=True, text=True)
+if "trade id" not in r.stdout:
+    failures += 1
+    print("FAIL moved into a folder with its own contract: got", repr(r.stdout[:60]))
+EXTRA = 2
+print(f"{len(CASES) + len(CTX) + len(OWN) + len(ONCE) + EXTRA} cases, {failures} failures")
 sys.exit(1 if failures else 0)

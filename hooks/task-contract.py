@@ -8,15 +8,17 @@ The hook also fires on background-agent reports and app events: those get nothin
 Past CONTEXT_LIMIT tokens of context it also tells the model to hand the work off to a new
 session: every request re-reads the whole conversation, so long sessions are where the cost is.
 
-The full contract is printed once per session (and again after a compaction, or for a long prompt that is likely
-a new task brief); later short prompts get one line saying it still applies, since the text is already in context
-(2026-11-28 review: the owner's A/B measured +57% tokens for the rules on a small task).
+The full contract is printed once per session and again after a compaction; every later prompt gets one line saying
+it still applies, since the text is already in context (2026-11-28 review: the owner's A/B measured +57% tokens for
+the rules on a small task). A long prompt used to re-print it too; on 2026-11-30 that gave 21 copies in one planning
+chat and 12 in a status chat, so it was dropped.
 The context-limit notice is printed once when the limit is crossed and again only every NOTICE_STEP tokens after
 (2026-11-28 review, 23e36343: it repeated 5 times), and points to the app's one-click handoff.
 
-A project that is not code (a personal assistant folder, a writing project) can replace the contract:
-if `.claude/task-contract.md` exists in the working directory or a parent, its text is printed
-instead; an empty file means no contract there.
+The built-in contract is for any code repo. A folder can replace it: if `.claude/task-contract.md` exists in the
+working directory or a parent, its text is printed instead (an empty file means no contract there). The trading
+workspace carries its own with the trade-id and exchange-port lines; a personal assistant folder carries one for
+documents and payments.
 """
 import json
 import os
@@ -25,17 +27,16 @@ import sys
 
 CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "350000"))
 NOTICE_STEP = 150_000
-LONG_PROMPT = 300
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
 NOTICE_RE = re.compile(r"Context is (\d+)k tokens, over the owner")
 USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"cache_read_input_tokens":(\d+)')
 
 CONTRACT = """Task contract (ignore for a plain question or conversation):
-1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in your first line (a test that fails now and passes after, a command and its output, a log line, a trade id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
-2. Bug or incident: reproduce or prove the cause with a log line or trade first, then a failing test, then the fix. Name the token, time and trade id you found.
-3. Port from another exchange or service: read the sibling first, copy without new logic, list the differences.
-4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money or order size you were not asked for: don't touch it, name it in the summary.
-5. Money bug: keep the failing test in the repo. If the logic depends on price scale, use real numbers from the incident (price, tick, mark), not round ones.
+1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in your first line (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
+2. Bug or incident: reproduce or prove the cause with a log line or record first, then a failing test, then the fix. Name the record, time and id you found.
+3. Port from a sibling service or module: read the sibling first, copy without new logic, list the differences.
+4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money you were not asked to touch: don't, name it in the summary.
+5. Money bug: keep the failing test in the repo, with real numbers from the incident, not round ones.
 6. Big or vague task: interview the owner with AskUserQuestion, write the answers and steps to the plan file (CLAUDE.md, Orchestration), and build it in a fresh session that reads that file first.
 7. After two failed fixes in a row, stop and report what is known and a clean prompt for a new session instead of a third try."""
 
@@ -114,7 +115,7 @@ def main():
     path = data.get("transcript_path")
     seen, last_notice = history(path, text.splitlines()[0][:60] if text else "")
     if text:
-        print(text if (not seen or len(prompt.strip()) >= LONG_PROMPT) else SHORT_LINE)
+        print(SHORT_LINE if seen else text)
     used = context_tokens(path)
     if used >= CONTEXT_LIMIT and (not last_notice or used >= last_notice + NOTICE_STEP):
         print(

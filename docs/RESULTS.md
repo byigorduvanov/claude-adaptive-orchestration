@@ -2,9 +2,28 @@
 
 One owner, real work, Claude Code with Opus 5.5, October–November 2026. Project details are left out. **Each number below is one run per task and arm.** It shows direction, not a precise measurement.
 
-## What the owner's sessions look like
+## Re-check from full transcripts (2026-11-30)
 
-692 real Claude Code sessions, classified from truncated prompts by three Sonnet agents with `benchmark/classify_brief.md`. 40 were spot-checked by hand; the rest were not.
+The owner doubted the numbers below, so every session transcript on disk was re-read: 186 owner sessions
+(2026-09-15..11-30; retention is 120 days, so none were lost), 185 classified, 166 real tasks. Readers: 13 Sonnet agents
+on per-session digests (every owner prompt and Claude's last text per turn), plus a script over the raw transcripts
+for tokens, tools and agents. 12 of 12 key quotes were re-found by grep. One reader per session, no second rater.
+
+| Claim below | Full transcripts | Verdict |
+|---|---|---|
+| 692 real sessions | 188 sessions with an owner prompt exist on disk. claude-mem holds 845 sessions 06-12..10-30, incl. June–Sep and observer/headless runs: most likely the source (a guess) | wrong label |
+| 25% needed rework | 43% (71 of 166): truncated opening prompts hide later corrections | understated |
+| Most common cause: an unproven result | misread goal 29 sessions; then harness/limits 14, unproven claim 13, unclear report 13, stopped early 11, repeated context 11, needless question 10 | wrong |
+| Rules did not reduce rework | before 10-31: 31% (n=48); after: 47% (n=118); the task mix changed too | confirmed, no gain |
+| The money reviewer catches real bugs | payout, unsent stop-loss and overflow bugs found by the reviewer in 7 sessions | confirmed |
+
+Cost: 663M input-equivalent tokens; sessions whose context passed 200k hold 89% of them, the ten largest 48%.
+Sessions with agents: median 3.6M tokens; solo 0.65M (bigger tasks get agents, so not causal). The task-contract
+text was under 0.1% of tokens; its cost was noise in plain chats (up to 21 copies in one), fixed the same day.
+
+## What the owner's sessions looked like (first estimate, 2026-10-30)
+
+692 "sessions" classified from truncated prompts by three Sonnet agents with `benchmark/classify_brief.md`. 40 were spot-checked by hand; the rest were not. The re-check above replaces the counts and the rework rate.
 
 | Task type | Share | Sessions needing rework |
 |---|---|---|
@@ -19,7 +38,7 @@ One owner, real work, Claude Code with Opus 5.5, October–November 2026. Projec
 | Port a pattern from a sibling | 5% | 41% |
 | Audit, inventory | 5% | 18% |
 
-- Overall rework: 25%. The most common cause was a result nobody had proven.
+- Overall rework: 25% (superseded: 43% from full transcripts, see the re-check above).
 - Only about 7% of sessions split into independent parts. That is a lower bound, judged from opening prompts, and it ignores parallel evidence gathering.
 
 ## Confirmed defects across the money-path tasks (rounds 6–8)
