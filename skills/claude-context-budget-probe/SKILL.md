@@ -23,7 +23,7 @@ history and findings live in `~/work/claude-code-adaptive-orchestration/docs/con
    It prints the exact total (`input + cache_creation + cache_read` of the first usage),
    per-component chars and proportional tokens, largest tools, skill-listing stats, and with
    `--compare` the tools removed/added and skill entries that grew or shrank.
-3. Change one thing, probe again, compare. Archive the probe sessions after the owner agrees.
+3. Change one thing, probe again, compare. Start the "after" probe in a turn the owner's own message began: the app refuses `start_session` in a turn begun by a background-task notification or another session (2026-11-30, the after-probe was lost that way), so plan both probes before handing work to background jobs. Archive the probe sessions after the owner agrees.
 
 ## What actually moves the number (verified 2026-11-12, CLI 2.1.321)
 
