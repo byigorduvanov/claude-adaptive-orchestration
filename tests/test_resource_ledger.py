@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""resource-ledger.py: launches are recorded by pid or container, Stop reminds once, a scan reports
+stale and unknown things only, and a failed probe never marks things gone."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "resource-ledger.py")
+spec = importlib.util.spec_from_file_location("rl", HOOK)
+rl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rl)
+failures = 0
+count = 0
+
+
+def check(ok, what):
+    global failures, count
+    count += 1
+    if not ok:
+        failures += 1
+        print("FAIL", what)
+
+
+def short(r):
+    if "keys" in r:
+        return (r["kind"], "keys", r["keys"][0])
+    if r["kind"] == "compose":
+        return ("compose", r["compose_name"], r["compose_dir"])
+    return (r["kind"], r["check"])
+
+
+# ---- detection: (command, run_in_background, expected) ----
+D = [
+    ("colima start --cpu 4 --memory 3", False, [("vm", {"ps": "_lima/colima/"})]),
+    ("colima start -p big", False, [("vm", {"ps": "_lima/colima-big/"})]),
+    ("limactl start default", False, [("vm", {"ps": "_lima/default/"})]),
+    ("open -a Docker", False, [("vm", {"ps": "com.docker.backend"})]),
+    ("cd /w/shop && docker compose up -d", False, [("compose", None, "/w/shop")]),
+    ("docker compose -f infra/dc.yml -p My_Proj up -d postgres", False, [("compose", "my_proj", "/w/infra")]),
+    ("COMPOSE_PROJECT_NAME=zed docker compose up -d", False, [("compose", "zed", "/w")]),
+    ("docker compose up", False, []),
+    ("docker compose up", True, [("compose", None, "/w")]),
+    ("docker compose ps && docker compose logs -f api", False, []),
+    ("docker run -d --name pg -e A=1 postgres:16", False, [("container", {"container": "pg"})]),
+    ("docker run --restart always -d --name pg2 postgres:16", False, [("container", {"container": "pg2"})]),
+    ("docker run -dit -p 80:80 nginx", False, []),  # no name and no id in stdout: nothing to track
+    ("docker run --rm alpine sh -c 'sleep 1; echo -d'", False, []),
+    ("timeout 900 docker run --rm -v /src:/src:ro -w /src rust:1 bash -c 'cargo test'", True,
+     [("container", "keys", "docker run --rm -v /src:/src:ro -w /src rust:1 bash -c cargo test")]),
+    ("docker run --rm alpine echo hi", False, []),
+    ("ssh -N -L 5432:localhost:5432 db-box", False, [("tunnel", "keys", "ssh -N -L 5432:localhost:5432 db-box")]),
+    ("ssh -NL5432:localhost:5432 db-box", False, [("tunnel", "keys", "ssh -NL5432:localhost:5432 db-box")]),
+    ("ssh -fN -D 1080 proxy-box", False, [("tunnel", "keys", "ssh -fN -D 1080 proxy-box")]),
+    ("ssh box 'cd app && docker compose up -d'", False, []),
+    ("ssh box docker compose up -d", False, []),
+    ("ssh -i key.pem box \"nohup ./run.sh > log 2>&1 &\"", False, []),
+    ("ssh h true; docker compose up -d", False, [("compose", None, "/w")]),
+    ("ssh box pm2 logs api", True, [("process", "keys", "ssh box pm2 logs api")]),
+    ("npm run dev -- --port 5173", True, [("process", "keys", "npm run dev -- --port 5173")]),
+    ("npm run dev &\nsleep 3; curl -s localhost:5173", False, [("process", "keys", "npm run dev")]),
+    ("python3 s.py & echo ok", False, [("process", "keys", "python3 s.py")]),
+    ("(cd app && npm run dev) &", False, [("process", "keys", "npm run dev")]),
+    ("cd /tmp && python3 -m http.server 8765 --bind 127.0.0.1", True,
+     [("process", "keys", "python3 -m http.server 8765 --bind 127.0.0.1")]),
+    ("python3 -m http.server 8000 > /tmp/srv.log 2>&1 &", False, [("process", "keys", "python3 -m http.server 8000")]),
+    ("FOO=1 nohup ./worker --loop > w.log 2>&1 & disown", False, [("process", "keys", "./worker --loop")]),
+    ("bash -c 'docker compose up -d'", False, [("compose", None, "/w")]),
+    ("time env A=1 nohup ./srv --port 9 &", False, [("process", "keys", "./srv --port 9")]),
+    # text that is not a launch
+    ("git commit -m 'fix; docker compose up -d'", False, []),
+    ("git commit -m \"x; colima start --cpu 4\"", False, []),
+    ("gh pr create --body \"steps:\ndocker compose up -d\ncolima start\"", False, []),
+    ("python3 - <<'EOF'\nx = 'FOO=1 nohup ./w > l 2>&1 & disown'\nprint(1)\nnohup ./x &\nEOF", False, []),
+    ("cat > run.sh <<EOF\nnohup ./server &\ncolima start\nEOF\nchmod +x run.sh", False, []),
+    ("echo 'a & b' && grep -c x f  # docker compose up -d &", False, []),
+    ("git commit -m \"$(cat <<'EOF'\nfix: 5\" pipe\n\ndocker compose up -d\nEOF\n)\" && git log -1", False, []),
+    ("make test 2>&1 | tail -n 20", False, []),
+    ("ls &>/dev/null", False, []),
+    ("sleep 30", True, []),
+    ("kubectl -n prod port-forward svc/api 8080:80", False, [("tunnel", "keys", "kubectl -n prod port-forward svc/api 8080:80")]),
+    ("brew services start postgresql@16", False, [("service", {"ps": "/postgresql"})]),
+]
+for cmd, bg, want in D:
+    got = [short(r) for r in rl.detect(cmd, "/w", bg)]
+    check(got == want, f"detect {cmd!r} bg={bg}:\n   got  {got}\n   want {want}")
+r = rl.detect("docker run -d nginx 2>&1", "/w", False, "Digest: sha256:" + "b" * 64 + "\n" + "a" * 64 + "\n")
+check([x["check"] for x in r] == [{"container": "a" * 12}], f"docker run -d: container id is the last 64-hex line: {r}")
+r = rl.detect("cd /w/shop && docker compose -f dc.yml up -d", "/w", False)[0]
+check(r["restore"] == "cd /w/shop && docker compose -f dc.yml up -d", f"compose restore: {r['restore']!r}")
+check(rl.split_cmd("a && b &\nc | d; e 2>&1 &") == [("a", False), ("b", True), ("c", False), ("d", False), ("e 2>&1", True)],
+      f"split_cmd: {rl.split_cmd('a && b &' + chr(10) + 'c | d; e 2>&1 &')}")
+
+
+# ---- lifecycle through the hook process ----
+tmp = tempfile.mkdtemp()
+fake = os.path.join(tmp, "fake")
+os.makedirs(fake)
+env = dict(os.environ, RESOURCE_LEDGER=os.path.join(tmp, "state", "res.jsonl"), RESOURCE_FAKE_DIR=fake)
+HA = "4392 1 03-19:49:36 103000 /Users/x/.local/bin/limactl hostagent --pidfile /Users/x/.colima/_lima/colima/ha.pid colima\n"
+VMP = "4402 1 03-19:49:26 401200 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine\n"
+VM = HA + VMP
+
+
+def fakes(ps="", docker="", lsof=""):
+    for n, v in (("ps.txt", ps), ("docker.txt", docker), ("lsof.txt", lsof)):
+        with open(os.path.join(fake, n), "w") as f:
+            f.write(v)
+
+
+def hook(payload):
+    p = subprocess.run([HOOK], input=json.dumps(payload), capture_output=True, text=True, env=env)
+    return p.returncode, p.stdout
+
+
+def cli(*args, sid="S1"):
+    p = subprocess.run([HOOK, *args], capture_output=True, text=True, env=dict(env, CLAUDE_CODE_SESSION_ID=sid))
+    return p.returncode, p.stdout + p.stderr
+
+
+def ctx(out):
+    try:
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    except Exception:
+        return ""
+
+
+def bash(sid, cmd, cwd="/w", bg=False, stdout="", tr=None):
+    return hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": sid, "transcript_path": tr,
+                 "cwd": cwd, "tool_input": {"command": cmd, "run_in_background": bg}, "tool_response": {"stdout": stdout}})
+
+
+def ids():
+    return [l.split()[0] for l in cli("list", "--all")[1].splitlines() if l.startswith("r-")]
+
+
+tr_new = os.path.join(tmp, "s1.jsonl")
+open(tr_new, "w").close()
+tr_old = os.path.join(tmp, "s0.jsonl")
+open(tr_old, "w").close()
+os.utime(tr_old, (time.time() - 3 * 3600, time.time() - 3 * 3600))
+# compose file declares `name: shopx`, so the project is not the folder name
+DC = "abc123\tshop-db-1\tshopx\t/w/shop\tUp 2 hours\tpostgres:16\n"
+
+fakes(ps=VM, docker=DC)
+code, out = bash("S1", "docker compose up -d", cwd="/w/shop", tr=tr_new)
+check(code == 0 and out == "", "PostToolUse records silently")
+bash("S1", "docker compose up -d", cwd="/w/shop", tr=tr_new)
+code, listing = cli("list")
+check(listing.count("\n    stop:") == 1 and "docker compose -p shopx stop" in listing,
+      f"one entry, real project name from the working_dir label: {listing!r}")
+rid = ids()[0]
+
+code, out = hook({"hook_event_name": "Stop", "session_id": "S1"})
+check('"block"' in out and rid in out, f"Stop blocks while it runs: {out[:200]}")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S1"})
+check(out == "", "Stop reminds once per entry")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S2"})
+check(out == "", "another session's Stop is not blocked by S1's entry")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S2", "cwd": "/w"})
+check(ctx(out) == "", f"owner active, VM busy, container claimed: SessionStart silent: {ctx(out)!r}")
+
+# docker CLI fails: nothing is marked gone, VM is not called idle
+fakes(ps=VM, docker="FAIL")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S1"})
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S2b", "cwd": "/w"})
+check("IDLE" not in ctx(out), f"failed docker probe: VM not idle: {ctx(out)!r}")
+code, listing = cli("list")
+check(rid in listing, "failed docker probe: entry still running")
+fakes(ps=VM, docker=DC)
+
+# owner goes inactive -> stale for a new session, then rate-limited
+with open(env["RESOURCE_LEDGER"]) as f:
+    rows = [json.loads(l) for l in f]
+rows[0]["transcript"] = tr_old
+with open(env["RESOURCE_LEDGER"], "w") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S3", "cwd": "/w"})
+check("STALE " + rid in ctx(out), f"inactive owner -> STALE: {ctx(out)[:300]!r}")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S3b", "cwd": "/w"})
+check(ctx(out) == "", f"STALE repeated within 6h: silent: {ctx(out)!r}")
+
+code, msg = cli("keep", rid, "--why", "owner is testing the shop UI", "--for", "2h", sid="S3")
+check(code == 0 and "kept until" in msg, f"keep works: {msg!r}")
+
+# stopped -> paused with restore; VM now idle
+code, msg = cli("stopped", rid, sid="S4")
+check(code == 0 and "paused" in msg and "docker compose up -d" in msg, f"stopped keeps restore: {msg!r}")
+code, listing = cli("list", "--all")
+check("restore: cd /w/shop && docker compose up -d" in listing, f"list --all shows restore: {listing!r}")
+fakes(ps=VM, docker="")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S5", "cwd": "/w/shop"})
+c = ctx(out)
+check("IDLE, no containers" in c and "started outside the ledger" in c and "restore: `cd /w/shop && docker compose up -d`" in c,
+      f"idle VM reported + paused restore: {c!r}")
+check(rl._related("/w/shop", "/w/shop/api") and not rl._related("/w/shop", "/w/shopping"), "folder relation by path parts")
+cli("forget", rid)
+
+# unknown container, orphan shell, server from a Claude shell: once per day; homebrew daemon never
+ORPH = "15581 1 00:40:00 3312 /bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'docker run --rm rust:1 cargo test'\n"
+SRV = ("900 1 01:00:00 3000 /bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-2.sh && eval 'npm run dev'\n"
+       "901 900 01:00:00 50000 node /w/app/node_modules/.bin/vite\n"
+       "950 1 2-00:00:00 9000 /opt/homebrew/opt/redis/bin/redis-server 127.0.0.1:6379\n")
+fakes(ps=VM + ORPH + SRV, docker="ffff\tother-redis\tother\t/w/other\tUp 3 days\tredis:7\n",
+      lsof="p901\nn127.0.0.1:5173\np950\nn127.0.0.1:6379\n")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S7", "cwd": "/w"})
+c = ctx(out)
+check("other-redis" in c and "orphaned Claude shell pid 15581" in c and "server pid 901" in c and "950" not in c,
+      f"unknown things reported, homebrew daemon not: {c!r}")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S8", "cwd": "/w"})
+check(ctx(out) == "", f"same unknown things within a day: silent: {ctx(out)!r}")
+code, msg = cli("scan")
+check("other-redis" in msg, "CLI scan always shows everything")
+
+# a background server launched by a session: pids recorded, claimed (not reported as unknown), stop is kill <pid>
+SRV2 = ("700 699 00:00:03 3000 /bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-3.sh && eval 'npm run dev -- --port 5174'\n"
+        "701 700 00:00:02 9000 npm run dev -- --port 5174\n"
+        "702 701 00:00:02 50000 node /w/app/node_modules/.bin/vite --port 5174\n"
+        "800 1 05:00:00 9000 npm run dev -- --port 5174\n"  # an older identical one: someone else's
+        "699 1 01:00:00 9000 /Applications/Claude.app/claude-code/claude --output-format stream-json\n"
+        "599 1 01:00:00 9000 /Applications/Claude.app/claude-code/claude --output-format stream-json\n"
+        "601 599 00:01:00 3000 npm run dev -- --port 5174\n")  # another session's, started a minute ago
+fakes(ps=SRV2, lsof="p702\nn127.0.0.1:5174\n")
+env["CLAUDE_PID"] = "699"
+bash("S10", "npm run dev -- --port 5174", bg=True, tr=tr_new)
+del env["CLAUDE_PID"]
+code, listing = cli("list")
+check("stop: kill 700 701 702" in listing and "800" not in listing and "601" not in listing,
+      f"pids of this session's fresh launch only: {listing!r}")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S10", "stop_hook_active": True})
+check(out == "", "stop_hook_active: no block")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S10"})
+check('"block"' in out and "kill 700 701 702" in out, "live bg server: blocked once, stop by pid")
+code, msg = cli("scan")
+check("server pid 702" not in msg, f"claimed server is not reported as unknown: {msg!r}")
+# pid reused by another program later: not alive
+fakes(ps="700 1 00:01:00 100 /usr/bin/other\n")
+hook({"hook_event_name": "Stop", "session_id": "S10"})
+code, listing = cli("list")
+check("kill 700" not in listing, f"pid reuse with a different start time: entry gone: {listing!r}")
+
+# starting what already runs is not this session's launch
+fakes(ps=VM, docker=DC)
+before = len(ids())
+bash("S12", "colima start", tr=tr_new, stdout="")
+hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "S12", "transcript_path": tr_new, "cwd": "/w/shop",
+      "tool_input": {"command": "docker compose up -d"},
+      "tool_response": {"stdout": "", "stderr": " Container shop-db-1  Running\n"}})
+check(len(ids()) == before + 1, f"compose already running: not recorded; colima start recorded: {ids()}")
+hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "S12", "transcript_path": tr_new, "cwd": "/w",
+      "tool_input": {"command": "colima start -p two"}, "tool_response": {"stdout": "", "stderr": "colima [profile=two] is already running"}})
+check(len(ids()) == before + 1, "colima already running: not recorded")
+for i in ids()[before:]:
+    cli("forget", i)
+
+# a background job that already finished: not recorded at all
+fakes(ps="")
+before = len(ids())
+bash("S9", "npm run build", bg=True, tr=tr_new)
+check(len(ids()) == before, "finished background job: no record")
+
+# add: adopted, kept, not stale, needs --why
+fakes(ps=VM, docker="ffff\tother-redis\tother\t/w/other\tUp 3 days\tredis:7\n")
+code, msg = cli("add", "--kind", "compose", "--check-compose", "other", "--stop", "docker compose -p other stop",
+                "--restore", "cd /w/other && docker compose up -d")
+check(code != 0, "add without --why is refused")
+code, rid2 = cli("add", "--kind", "compose", "--check-compose", "other", "--stop", "docker compose -p other stop",
+                 "--restore", "cd /w/other && docker compose up -d", "--why", "owner uses it daily", "--for", "2d")
+code, out = hook({"hook_event_name": "Stop", "session_id": "S1"})
+code, msg = cli("scan")
+check(code == 0 and "kept " + rid2.strip() in msg and "- STALE" not in msg, f"adopted entry is kept, not stale: {msg!r}")
+
+# UserPromptSubmit throttle (SessionStart above touched it, so reset first) and garbage input
+os.remove(env["RESOURCE_LEDGER"] + ".lastscan")
+os.remove(env["RESOURCE_LEDGER"] + ".noticed")
+fakes(ps=VM, docker="")
+code, out = hook({"hook_event_name": "UserPromptSubmit", "session_id": "S11", "cwd": "/w", "prompt": "hi"})
+check("IDLE, no containers" in ctx(out), f"first UserPromptSubmit scans: {ctx(out)!r}")
+os.remove(env["RESOURCE_LEDGER"] + ".noticed")
+code, out = hook({"hook_event_name": "UserPromptSubmit", "session_id": "S11", "cwd": "/w", "prompt": "hi"})
+check(out == "", "second UserPromptSubmit within the throttle: silent")
+for bad in ("", "not json", "[]", '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":5}}',
+            '{"hook_event_name":"Stop"}'):
+    p = subprocess.run([HOOK], input=bad, capture_output=True, text=True, env=env)
+    check(p.returncode == 0 and p.stdout == "", f"bad input {bad!r}: silent exit 0")
+
+check(rl.parse_etime("03-19:49:26") == 3 * 86400 + 19 * 3600 + 49 * 60 + 26 and rl.parse_etime("05:24") == 324, "etime parse")
+print(f"resource-ledger: {count} cases, {failures} failures")
+sys.exit(1 if failures else 0)

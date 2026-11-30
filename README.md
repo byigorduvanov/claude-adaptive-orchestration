@@ -4,12 +4,12 @@
 
 **How I run Claude Code: one session by default, proof before "done", and prompts that can stay short.**
 
-My real rules, four lean agents, four small hooks, reviewer evals, a setup that maintains itself, and the blind A/B kit and numbers behind them.
+My real rules, four lean agents, small hooks, reviewer evals, a setup that maintains itself, and the blind A/B kit and numbers behind them.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-rules%20%2B%20agents%20%2B%20hooks-d97757)
 ![Status](https://img.shields.io/badge/status-experimental-orange)
-![Tests](https://img.shields.io/badge/tests-74%20cases-brightgreen)
+![Tests](https://img.shields.io/badge/tests-300%2B%20cases-brightgreen)
 
 [How it works](#how-it-works) · [Results](#results) · [Install](#install) · [Hooks](#hooks) · [Self-improvement](#self-improvement-loop) · [Reviewer evals](#reviewer-evals) · [Benchmark kit](#benchmark-kit) · [Українською](#українською)
 
@@ -21,10 +21,11 @@ My real rules, four lean agents, four small hooks, reviewer evals, a setup that 
 
 Most multi-agent setups for Claude Code are a fixed pipeline: plan → code → review → verify, on every task. That is slow on small tasks and still misses the point on the big ones.
 
-The numbers from one owner's **692 real sessions** say where the time actually goes:
+The numbers from one owner's **185 real sessions** (2026-09-15..11-30, every transcript on disk, read in full) say where the time actually goes:
 
-- **25% needed rework**, and the most common cause was a result nobody had proven.
-- **Only ~7%** of sessions split into independent parts. One coupled thread is the normal case.
+- **43% needed rework** (the owner corrected, repeated or redirected), and the most common cause was a misread goal (29 sessions), not a missing proof (13).
+- **Context is the cost:** sessions whose context grew past 200k tokens hold 89% of all tokens; the ten largest hold half.
+- **Only ~7%** of sessions split into independent parts (an earlier, prompt-only estimate). One coupled thread is the normal case.
 - Rework is concentrated: incidents (42%), ports from a sibling (41%) and fixes (35%) — not questions or deploys.
 
 So there is no pipeline. One session does the work, proves the result, and adds a helper only where it pays. The owner writes the task in plain words and never says how to run it: the model picks the shape itself, and the rest comes from hooks.
@@ -59,12 +60,13 @@ flowchart LR
 | Piece | What it does |
 |---|---|
 | [`config/CLAUDE.md`](config/CLAUDE.md) | My global rules: the loop above, model and effort per agent, plan file for big tasks only, proof before "done", Claude owns its skills and memory |
-| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction or a long new brief; one line otherwise), so the owner does not have to write them |
+| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction; one line otherwise). A folder can carry its own `.claude/task-contract.md`: the trading workspace adds trade ids and exchange ports, the assistant folder has one for documents and payments, so the owner does not have to write them |
 | [`hooks/plan-gate.py`](hooks/plan-gate.py) | Blocks the second worker agent of a session until a plan file exists. One agent, and read-only agents, stay free |
 | [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
 | [`hooks/reply-language.py`](hooks/reply-language.py) | Stop hook: when the owner wrote in Ukrainian and the closing text is English prose, asks once for the closing text in Ukrainian |
 | [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
+| [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
 | [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | A weekly lint of memory notes: old hosts and accounts stated as current, relative dates, overdue rechecks, passed `expires:` dates. It fixes or archives on its own and never deletes. The same script lints a markdown vault (`index.md`, subfolders, wikilinks) and can require a date and source on every fact and refuse card numbers and passwords |
@@ -123,6 +125,7 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── force-push-gate.py          # PreToolUse(Bash): ask only for a real force-push
 │   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
+│   ├── resource-ledger.py          # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
 │   └── self-improve-log.py         # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
 ├── agents/
 │   ├── scout.md                    # haiku/medium — mechanical collection, no judgement
@@ -140,11 +143,15 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 ├── assistant-vault/                # template: CLAUDE.md + empty vault (index, profile, people, areas, log, sources)
 ├── benchmark/                      # blind A/B kit for two configs
 ├── tests/
-│   ├── test_task_contract.py       # 18 cases, runs the hook as Claude Code does
-│   ├── test_plan_gate.py           # 14 checks: lone agent free, read-only exempt, reading a plan ≠ writing one
-│   ├── test_mem_health.py          # 12 checks: health file, log tail, harmless WARN vs real failure
+│   ├── test_task_contract.py       # 30 cases, runs the hook as Claude Code does
+│   ├── test_plan_gate.py           # 20 checks: lone agent free, read-only exempt, reading a plan ≠ writing one
+│   ├── test_mem_health.py          # 52 checks: health file, log tail, harmless WARN vs real failure
 │   ├── test_self_improve_log.py    # 13 cases incl. malformed input and the 50 ms budget
-│   └── test_collect.py             # 9 checks of the weekly run's collector on a fake HOME
+│   ├── test_collect.py             # 16 checks of the weekly run's collector on a fake HOME
+│   ├── test_ask_gate.py            # 23 cases
+│   ├── test_reply_language.py      # 14 cases
+│   ├── test_force_push_gate.py     # 165 cases, quote-aware scanner
+│   └── test_hook_modes.py          # every hook file is executable
 └── docs/
     ├── anthropic-workflow.md       # Anthropic's guidance as one per-task loop, with quotes
     ├── RESULTS.md                  # every run, with caveats
@@ -170,7 +177,7 @@ cp -R skills/reviewer-evals skills/memory-staleness-audit skills/setup-self-impr
 cp evals/run.py ~/.claude/evals/critical-reviewer/
 cp config/reviewer-memory.example.md ~/.claude/agent-memory/critical-reviewer/MEMORY.md
 
-for t in tests/test_*.py; do python3 "$t"; done   # expect 66 cases in total, 0 failed
+for t in tests/test_*.py; do python3 "$t"; done   # every file ends with 0 failures
 ```
 
 Then:
@@ -198,11 +205,11 @@ Open `~/assistant/vault` in Obsidian as a vault, start Claude Code in `~/assista
 
 ## Hooks
 
-All four are plain Python, make no model call, exit 0 on any error, and have their own tests.
+All of them are plain Python, make no model call, exit 0 on any error, and have their own tests.
 
 ### Task contract
 
-A `UserPromptSubmit` hook that adds this to every prompt from the owner, and nothing to agent reports or app events:
+A `UserPromptSubmit` hook that adds this to the first owner prompt of a session (and after a compaction; one line on later prompts), and nothing to agent reports or app events:
 
 ```text
 1. Choose the workflow yourself (solo, agents, plan file) per the loop in CLAUDE.md.
@@ -239,6 +246,17 @@ A `PreToolUse` hook on `Agent`. The rule "big task → plan file" was easy to fo
 ### Memory health
 
 A `SessionStart` hook for the [claude-mem](https://github.com/thedotmack/claude-mem) plugin. Its background observer has lost its login more than once and stopped saving memories without any visible sign. The hook prints one context line when the observer's last error is an auth error newer than its last success, or when the log shows a login failure with nothing answered after it. A known harmless login warning that is followed by stored observations stays silent.
+
+### Resource ledger
+
+My laptop sleeps for days instead of shutting down, and Claude starts things: a Docker VM, compose projects, a background `cargo test`, a dev server, an ssh tunnel. Each session was told to clean up after itself; in practice things piled up (2026-11-30: a Colima VM holding 5 GB of an 8 GB Mac for four days, swap 5.7 of 7 GB, the machine lagging).
+
+- `PostToolUse(Bash)`: a command that starts something long-lived goes into an append-only ledger (`~/.claude/state/resources.jsonl`) with its session, folder, stop and restore commands. Processes are recorded by pid and start time right after launch, so the stop command is `kill <pid>`, never a pattern that could hit someone else's process; one that already exited is not recorded. Compose projects get their real name from Docker's labels. The parser is quote- and heredoc-aware: a commit message, a heredoc body or a command sent over `ssh` is not a launch.
+- `Stop`: if this session's entries still run and nothing keeps them, the turn end is blocked once per entry: stop it and record `stopped <id>`, or `keep <id> --why … --for 4h`.
+- `SessionStart`, and the first prompt after a 3-hour gap (the laptop woke up): a scan of the machine. It reports STALE entries (their session inactive for 2 hours, nothing keeps them), an idle Docker VM, and things outside the ledger (containers, orphaned Claude shells, servers started from a Claude shell), rate-limited so new sessions do not repeat it. A probe that fails (docker CLI timeout) counts as unknown: nothing is marked gone and no VM is called idle. Silent when nothing needs attention.
+- CLI: `scan`, `list --all` (stop and restore commands), `keep`, `stopped`, `forget`, `add --why` (adopt something started by hand).
+
+The rule in [`config/CLAUDE.md`](config/CLAUDE.md) says what to do with the report: pause STALE entries the task does not need, ask before stopping anything outside the ledger, never remove volumes or data without asking.
 
 ## Reviewer evals
 
@@ -312,7 +330,7 @@ Where the setup stands against Anthropic's docs, row by row with links and dates
 
 **Як працює.** На кожне повідомлення з задачею — один цикл із документації Anthropic: спершу шукати в коді, логах, пам'яті й git; питати лише на початку і лише те, чого там немає; самій обрати форму роботи (соло, агенти, план-файл) і сказати її в 1–2 рядках; працювати малими кроками з перевіркою; закінчувати доказом і списком «вирішив X, бо Y». Посеред задачі модель не зупиняється на питанні: варіант, який вона позначила б «(Recommended)», і є відповіддю.
 
-**Що всередині.** Мої правила `CLAUDE.md` без приватних деталей, чотири hook-и (контракт задачі; план-файл перед другим агентом; сигнал, що пам'ять перестала записуватись; лог використання скілів), чотири агенти, тести рецензента на реальних інцидентах, вимірювач контексту нової сесії і кит для сліпого A/B-порівняння конфігурацій.
+**Що всередині.** Мої правила `CLAUDE.md` без приватних деталей, hook-и (контракт задачі; план-файл перед другим агентом; сигнал, що пам'ять перестала записуватись; лог використання скілів; реєстр того, що Claude лишив запущеним на машині: віртуалки, контейнери, фонові процеси), чотири агенти, тести рецензента на реальних інцидентах, вимірювач контексту нової сесії і кит для сліпого A/B-порівняння конфігурацій.
 
 **Самовдосконалення.** Скіли й пам'ять веде сам Claude: створює, виправляє, скорочує, а замість видалення переносить в архів. Щопонеділка `memory-staleness-audit` чистить пам'ять, а `setup-self-improve` читає тиждень сесій, перетворює виправлення власника на скіли й пам'ять, архівує мертві скіли, рахує питання посеред задачі і звіряє сетап із документацією Anthropic. Видалення правил, агентів і hook-ів, зміни глобального `CLAUDE.md` і будь-що, що послаблює правило безпеки, — лише після «так».
 
