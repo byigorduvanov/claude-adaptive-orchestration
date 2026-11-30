@@ -67,6 +67,7 @@ flowchart LR
 | [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
+| [`hooks/rustfmt-on-edit.py`](hooks/rustfmt-on-edit.py) | After Claude edits a `.rs` file, formats that file only (through stdin, so `mod` children are untouched) with the crate's edition, so CI's `cargo fmt --check` does not fail. Never blocks: errors go to stderr, exit 0. Global, so it also covers sessions started in a repo or a worktree |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
 | [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or unclear task: look first, an 8-line brief (understood / will do / won't do / done when / assumptions), every open question in one block up front, answers saved, then work to a proven end. A mid-task question must be unanswered, uncheckable and expensive to guess. Learns new forks from each mid-task question. On 3 real misread-goal prompts it tied plain Opus with project skills (2026-11-30): its value is the fixed brief and the learning list, measured weekly |
@@ -127,6 +128,7 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
 │   ├── resource-ledger.py          # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
+│   ├── rustfmt-on-edit.py          # PostToolUse(Edit/Write): rustfmt only the edited .rs file
 │   └── self-improve-log.py         # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
 ├── agents/
 │   ├── scout.md                    # haiku/medium — mechanical collection, no judgement
