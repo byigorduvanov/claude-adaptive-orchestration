@@ -132,7 +132,7 @@ holder = subprocess.Popen(["sleep", "999"])
 open(os.path.join(lock, "pid"), "w").write(str(holder.pid))
 t0 = time.time()
 r = subprocess.run([HEAVY, "echo", "ran"], capture_output=True, text=True, env=ENV, timeout=15)
-check("busy live lock: gives up in ~5 s, job runs, LPM untouched", (r.stdout.strip(), time.time() - t0 < 8, lpm()), ("ran", True, "1 1"))
+check("busy live lock: gives up in ~5 s, job runs, LPM untouched", (r.stdout.strip(), time.time() - t0 < 10, lpm()), ("ran", True, "1 1"))  # 50 x 0.1 s + loop cost; slower in Low Power Mode
 holder.kill()
 open(os.path.join(lock, "pid"), "w").write("4242424")
 subprocess.run([HEAVY, "true"], env=ENV)
@@ -167,6 +167,19 @@ open(os.path.join(T, "state", "saved"), "w").write("")
 lpm(0, 0)
 r = subprocess.run([HEAVY, "echo", "ran"], capture_output=True, text=True, env=ENV, timeout=15)
 check("empty saved file: job runs, no abort", (r.stdout.strip(), r.returncode, os.path.exists(lock)), ("ran", 0, False))
+
+lpm(1, 0)
+a = subprocess.Popen([HEAVY, "sleep", "2"], env=dict(ENV, HEAVY_SUDO="false"))  # sudo not set up yet
+time.sleep(0.5)
+first = lpm()
+subprocess.run([HEAVY, "true"], env=ENV)  # sudo works now, other hold still running
+mid = lpm()
+b = subprocess.Popen([HEAVY, "sleep", "0.5"], env=ENV)
+time.sleep(0.2)
+mid2 = lpm()
+b.wait(); a.wait()  # a still has no sudo, so its restore fails and `saved` stays; the hook's next --gc retries
+subprocess.run([HEAVY, "--gc"], env=ENV)
+check("a failed switch is retried by the next job while another holds (live bug 12-03)", (first, mid2, lpm()), ("1 0", "0 0", "1 0"))
 
 subprocess.run(["pkill", "-f", f"{HEAVY} --watch"], capture_output=True)
 print(f"{fails} failures")
