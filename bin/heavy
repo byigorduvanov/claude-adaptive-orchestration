@@ -1,0 +1,127 @@
+#!/bin/bash
+# heavy -- keep macOS Low Power Mode off while a CPU-heavy job runs, then put the owner's setting back.
+#
+#   heavy --begin PID / heavy --end PID   hold LPM off for the life of process PID (the hook uses $$ of the Bash
+#                                         tool's shell, so the command itself runs unchanged in that shell)
+#   heavy <cmd> [args...] | heavy -c STR  run a command under a hold (manual use)
+#   heavy --gc                            drop holds whose process is gone; restore when none is left
+#
+# Owner asked 2026-12-03: Low Power Mode on for normal work, off for heavy jobs (cargo/go builds, Docker tests,
+# backtests) and back on after. PreToolUse hook ~/.claude/hooks/heavy-wrap.py adds --begin/--end around such
+# Bash commands.
+# - Holds are refcounted across sessions and background shells. The first hold saves the owner's per-profile
+#   setting (battery, charger) and turns LPM off; when the last hold ends, the saved setting is restored.
+#   `saved` is removed only after a successful restore, so a failed restore is retried by the next --gc/--end.
+# - Every --begin starts a detached watcher that ends the hold when PID dies (an `exit` inside the command,
+#   SIGKILL, a tool timeout), so LPM is never left off after the job is gone.
+# - A hold is "alive" only if PID runs AND its start time matches the one recorded (pid reuse).
+# - Never blocks or fails the job: an unwritable state dir or a busy lock (> 5 s) means LPM is left alone.
+# - Needs /etc/sudoers.d/claude-pmset (power-setup.sh). Without it nothing changes and jobs run as usual.
+# - Silent unless HEAVY_VERBOSE=1. A manual LPM change during a job is overwritten by the restore.
+set -u
+STATE="${HEAVY_STATE_DIR:-$HOME/.claude/state/heavy}"
+PMSET="${HEAVY_PMSET:-/usr/bin/pmset}"   # tests point this at a fake
+SUDO="${HEAVY_SUDO-sudo -n}"             # empty = no sudo (tests)
+SELF="$0"
+
+say() { [ "${HEAVY_VERBOSE:-0}" = 1 ] && echo "heavy: $*" >&2; return 0; }
+starttime() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' '; }
+alive() { # $1 = holder file
+  local pid="${1##*/}" want got
+  kill -0 "$pid" 2>/dev/null || return 1
+  want=$(cat "$1" 2>/dev/null); got=$(starttime "$pid")
+  [ -z "$want" ] || [ "$want" = "$got" ]
+}
+
+lock() { # 0 = got it, 1 = gave up (caller leaves LPM alone)
+  local i=0 owner
+  while ! mkdir "$STATE/lock" 2>/dev/null; do
+    owner=$(cat "$STATE/lock/pid" 2>/dev/null)
+    # steal when the owner is dead, or the lock is older than 30 s (no pid file: owner died after mkdir;
+    # the critical section takes milliseconds)
+    if { [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; } ||
+       [ $(( $(date +%s) - $(stat -f %m "$STATE/lock" 2>/dev/null || date +%s) )) -gt 30 ]; then
+      rm -rf "$STATE/lock" 2>/dev/null; continue
+    fi
+    i=$((i + 1)); [ $i -gt 50 ] && return 1
+    sleep 0.1
+  done
+  echo $$ > "$STATE/lock/pid"
+}
+unlock() { rm -rf "$STATE/lock" 2>/dev/null; }
+
+drop_dead() { local f; for f in "$STATE"/holders/*; do [ -e "$f" ] || continue; alive "$f" || rm -f "$f"; done; }
+holders() { ls "$STATE/holders" 2>/dev/null | wc -l | tr -d ' '; }
+
+read_lpm() { # "<battery> <ac>"
+  $PMSET -g custom 2>/dev/null | awk '
+    /^Battery Power/ {p="b"} /^AC Power/ {p="c"}
+    $1=="lowpowermode" {v[p]=$2}
+    END {printf "%s %s\n", (v["b"]==""?0:v["b"]), (v["c"]==""?0:v["c"])}'
+}
+set_lpm() { $SUDO "$PMSET" "$1" lowpowermode "$2" >/dev/null 2>&1; }
+
+# under lock: restore when no hold is left. `saved` = "<battery> <ac> <changed>"
+restore_if_idle() {
+  drop_dead
+  [ "$(holders)" = 0 ] && [ -f "$STATE/saved" ] || return 0
+  local b c changed ok=1
+  read -r b c changed < "$STATE/saved"; b=${b:-0}; c=${c:-0}
+  if [ "${changed:-0}" = 1 ]; then
+    if [ "$b" = 1 ]; then set_lpm -b 1 || ok=0; fi
+    if [ "$c" = 1 ]; then set_lpm -c 1 || ok=0; fi
+  fi
+  if [ $ok = 1 ]; then rm -f "$STATE/saved"; say "Low Power Mode restored"; fi
+}
+
+begin() { # $1 = pid to hold for
+  mkdir -p "$STATE/holders" 2>/dev/null || return 0
+  lock || return 0
+  drop_dead
+  if [ "$(holders)" = 0 ]; then
+    local b c changed=0
+    # a leftover `saved` (restore failed or holder vanished) has the owner's real setting; the live one is ours
+    if [ -f "$STATE/saved" ]; then read -r b c changed < "$STATE/saved"; else read -r b c < <(read_lpm); fi
+    b=${b:-0}; c=${c:-0}
+    if { [ "$b" = 1 ] || [ "$c" = 1 ]; } && [ "$(read_lpm)" != "0 0" ]; then
+      set_lpm -a 0 && changed=1 && say "Low Power Mode off for this job"
+    fi
+    echo "$b $c ${changed:-0}" > "$STATE/saved.tmp" && mv -f "$STATE/saved.tmp" "$STATE/saved"
+  fi
+  starttime "$1" > "$STATE/holders/$1"
+  unlock
+  # watcher: ends the hold when the process is gone, whatever way it ended. Own session (setsid), so a
+  # process-group kill of the Bash tool's shell does not take it down too.
+  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$SELF" --watch "$1" </dev/null >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+}
+
+end() { # $1 = pid
+  # no hold of ours (begin gave up, or the watcher already ended it) and nothing to restore: no lock wait
+  [ -e "$STATE/holders/$1" ] || [ -f "$STATE/saved" ] || return 0
+  lock || return 0
+  rm -f "$STATE/holders/$1"
+  restore_if_idle
+  unlock
+}
+
+case "${1:-}" in
+  --begin) begin "${2:?pid}"; exit 0 ;;
+  --end)   end "${2:?pid}"; exit 0 ;;
+  --gc)    [ -d "$STATE" ] && lock && { restore_if_idle; unlock; }; exit 0 ;;
+  --watch)
+    f="$STATE/holders/$2"
+    while [ -e "$f" ] && alive "$f"; do sleep 3; done
+    n=0; while [ -e "$f" ] && [ $n -lt 20 ]; do end "$2"; n=$((n + 1)); [ -e "$f" ] && sleep 3; done
+    exit 0 ;;
+  "") echo "usage: heavy <cmd> [args...] | heavy -c STR | heavy --begin/--end PID | heavy --gc" >&2; exit 2 ;;
+esac
+
+begin $$
+trap 'end $$; exit 130' INT
+trap 'end $$; exit 143' TERM
+trap 'end $$; exit 129' HUP
+if [ "$1" = "-c" ]; then "${SHELL:-/bin/bash}" -c "$2"; else "$@"; fi
+rc=$?
+end $$
+exit $rc

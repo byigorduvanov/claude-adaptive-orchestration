@@ -67,6 +67,7 @@ flowchart LR
 | [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
+| [`hooks/heavy-wrap.py`](hooks/heavy-wrap.py) and [`bin/heavy`](bin/heavy) | On a laptop in Low Power Mode, a heavy local command (cargo/go builds, Docker tests, `make`, `pnpm build`, pytest, backtests) runs with Low Power Mode off, and the owner's own setting comes back when the last heavy job ends. The command stays in its own shell (`cd`, exit code unchanged); a detached watcher restores the setting even after `exit` or a kill. Text in quotes and heredocs is ignored, commands over `ssh` are left alone. One-time [`bin/power-setup.sh`](bin/power-setup.sh) (sudo) allows exactly these `pmset lowpowermode` calls without a password and turns off idle sleep on battery |
 | [`hooks/rustfmt-on-edit.py`](hooks/rustfmt-on-edit.py) | After Claude edits a `.rs` file, formats that file only (through stdin, so `mod` children are untouched) with the crate's edition, so CI's `cargo fmt --check` does not fail. Never blocks: errors go to stderr, exit 0. Global, so it also covers sessions started in a repo or a worktree |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
@@ -129,7 +130,11 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
 │   ├── resource-ledger.py          # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
 │   ├── rustfmt-on-edit.py          # PostToolUse(Edit/Write): rustfmt only the edited .rs file
+│   ├── heavy-wrap.py               # PreToolUse(Bash): heavy local command runs with Low Power Mode off
 │   └── self-improve-log.py         # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
+├── bin/
+│   ├── heavy                       # holds Low Power Mode off for a job, restores the owner's setting
+│   └── power-setup.sh              # one-time sudo: exact pmset rule in sudoers.d, no idle sleep on battery
 ├── agents/
 │   ├── scout.md                    # haiku/medium — mechanical collection, no judgement
 │   ├── reviewer.md                 # sonnet/high — read-only review, ordinary code
@@ -176,6 +181,8 @@ mkdir -p ~/.claude/agents ~/.claude/hooks ~/.claude/skills ~/.claude/evals/criti
 mkdir -p ~/.claude/agent-memory/critical-reviewer
 cp agents/*.md ~/.claude/agents/
 cp hooks/*.py ~/.claude/hooks/ && chmod +x ~/.claude/hooks/*.py
+mkdir -p ~/.claude/bin && cp bin/heavy bin/power-setup.sh ~/.claude/bin/ && chmod +x ~/.claude/bin/*
+sudo ~/.claude/bin/power-setup.sh   # optional, macOS laptops: lets heavy-wrap.py toggle Low Power Mode
 cp -R skills/task-kickoff skills/reviewer-evals skills/memory-staleness-audit skills/setup-self-improve skills/claude-context-budget-probe ~/.claude/skills/
 cp evals/run.py ~/.claude/evals/critical-reviewer/
 cp config/reviewer-memory.example.md ~/.claude/agent-memory/critical-reviewer/MEMORY.md
