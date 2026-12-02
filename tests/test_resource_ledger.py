@@ -308,6 +308,29 @@ fakes(ps="", docker="")
 code, out = hook({"hook_event_name": "SessionStart", "session_id": "S20", "cwd": "/w"})
 check(ctx(out) == "", f"full swap and Docker waste alone: silent: {ctx(out)!r}")
 
+# Orphaned Playwright headless browsers are terminated by the scan; the owner's own Chrome, live clients,
+# helpers and fresh orphans are left alone.
+PROF = "--user-data-dir=/var/folders/tp/x/T/playwright_chromiumdev_profile-Th1pE4"
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+HELPER = "/Applications/Google Chrome.app/Contents/Frameworks/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
+ps_txt = (f"9001 1 13:11 16016 {CHROME} --disable-field-trial-config --headless {PROF} --remote-debugging-pipe about:blank\n"
+          f"9002 777 05:00 16016 {CHROME} --headless {PROF} --remote-debugging-pipe about:blank\n"
+          f"9003 1 13:11 9000 {HELPER} --type=renderer --headless {PROF}\n"
+          f"9004 1 00:30 16016 {CHROME} --headless {PROF} --remote-debugging-pipe about:blank\n"
+          f"9005 1 03-01:00:00 300000 {CHROME} --user-data-dir=/Users/x/Library/Application Support/Google/Chrome\n"
+          f"9006 1 20:00 12000 /Users/x/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-mac/headless_shell --headless {PROF.replace('Th1pE4', 'Ab12Cd')} --remote-debugging-pipe\n"
+          f"9007 1 20:00 12000 {CHROME} {PROF.replace('Th1pE4', 'Headful')} --remote-debugging-pipe about:blank\n")
+killed = os.path.join(fake, "killed.txt")
+if os.path.exists(killed):
+    os.remove(killed)
+fakes(ps=ps_txt, docker="")
+code, out = hook({"hook_event_name": "SessionStart", "session_id": "S21", "cwd": "/w"})
+got = open(killed).read().split() if os.path.exists(killed) else []
+check(got == ["9001", "9006"], f"headless orphans (Chrome, headless_shell) reaped; live/helper/fresh/owner/headful left: {got}")
+check(ctx(out).startswith("Terminated 2 orphaned headless browser") and "Per CLAUDE.md" not in ctx(out),
+      f"reap-only notice is one line: {ctx(out)!r}")
+fakes(ps="", docker="")
+
 check(rl.parse_etime("03-19:49:26") == 3 * 86400 + 19 * 3600 + 49 * 60 + 26 and rl.parse_etime("05:24") == 324, "etime parse")
 print(f"resource-ledger: {count} cases, {failures} failures")
 sys.exit(1 if failures else 0)

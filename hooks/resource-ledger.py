@@ -810,6 +810,41 @@ def owner_active(s, t):
         return False
 
 
+# A headless browser whose Playwright client died (MCP server killed, app crash) is reparented to launchd and keeps
+# its renderer, GPU and network helpers running for good: its control pipe went with the parent, so nothing can
+# drive it again. Playwright's temp profile marks it; a live one always has its node client as parent.
+HEADLESS_ORPHAN_RE = re.compile(r"--user-data-dir=\S*playwright_chromiumdev_profile-")
+HEADLESS_ORPHAN_MIN_S = 60
+
+
+def _headless_orphan(ppid, cmd):
+    return ppid == 1 and "--headless" in cmd and "--type=" not in cmd and bool(HEADLESS_ORPHAN_RE.search(cmd))
+
+
+def reap_headless(probe):
+    """Terminate orphaned Playwright headless browsers (main process; its helpers exit with it). Returns the ones
+    actually signalled; each is re-read just before the kill, since the ps snapshot may be seconds old."""
+    cands = [p for p in probe.ps() if p["age"] > HEADLESS_ORPHAN_MIN_S and _headless_orphan(p["ppid"], p["cmd"])]
+    fake = os.environ.get("RESOURCE_FAKE_DIR")
+    done = []
+    for p in cands:
+        if fake:
+            with open(os.path.join(fake, "killed.txt"), "a") as f:
+                f.write(f"{p['pid']}\n")
+            done.append(p)
+            continue
+        now_ps = _run(["ps", "-o", "ppid=,command=", "-p", str(p["pid"])], 3)
+        parts = (now_ps or "").strip().split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit() or not _headless_orphan(int(parts[0]), parts[1]):
+            continue
+        try:
+            os.kill(p["pid"], 15)
+            done.append(p)
+        except OSError:
+            pass
+    return done
+
+
 def scan(session_id=None, cwd=None, full=False):
     """Report text, or None when nothing needs attention (full=True: report whatever runs)."""
     probe, t = Probe(), now()
@@ -851,6 +886,7 @@ def scan(session_id=None, cwd=None, full=False):
     orphans = [p for p in probe.ps() if p["ppid"] == 1 and "/.claude/shell-snapshots/" in p["cmd"]
                and p["age"] > ORPHAN_MIN_S and p["pid"] not in claimed_pids]
     pool = [p for p in probe.ps() if p["ppid"] == 1 and re.search(r"spawn_main|resource_tracker|loky", p["cmd"])]
+    reaped = reap_headless(probe)
     servers = []
     bp = probe.by_pid()
     for pid, addrs in probe.listeners().items():
@@ -878,9 +914,13 @@ def scan(session_id=None, cwd=None, full=False):
         orphans = [p for p in orphans if fresh(f"orphan:{p['pid']}:{_h(p['cmd'])}")]
         servers = [(p, a) for p, a in servers if fresh(f"srv:{p['pid']}:{_h(p['cmd'])}")]
         pool = pool if pool and fresh("pool:" + ",".join(str(p["pid"]) for p in pool)) else []
-        if not (stale or unknown_ct or orphans or pool or servers or idle_vm):
+        if not (stale or unknown_ct or orphans or pool or servers or idle_vm or reaped):
             return None
 
+    reap_line = (f"Terminated {len(reaped)} orphaned headless browser(s) left by a dead Playwright client "
+                 f"(pids {' '.join(str(p['pid']) for p in reaped[:8])}); nothing to do.") if reaped else ""
+    if reaped and not full and not (stale or unknown_ct or orphans or pool or servers or idle_vm):
+        return reap_line
     out = []
     head = "Long-running resources on this machine"
     sw = swap_mb()
@@ -904,6 +944,8 @@ def scan(session_id=None, cwd=None, full=False):
         out.append(f"- orphaned Claude shell pid {p['pid']}, {ago(p['age'])}, {p['rss'] // 1024} MB: {p['cmd'][-100:]}; not in the ledger")
     if pool:
         out.append(f"- {len(pool)} orphaned process-pool worker(s) (spawn_main/loky): pids {' '.join(str(p['pid']) for p in pool[:8])}")
+    if reaped:
+        out.append("- " + reap_line)
     for p, addrs in servers[:6]:
         out.append(f"- server pid {p['pid']} on {', '.join(addrs)}, {ago(p['age'])}: {p['cmd'][:100]}; not in the ledger")
     if full or stale:
