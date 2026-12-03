@@ -68,6 +68,7 @@ flowchart LR
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
 | [`hooks/heavy-wrap.py`](hooks/heavy-wrap.py) and [`bin/heavy`](bin/heavy) | On a laptop in Low Power Mode, a heavy local command (cargo/go builds, Docker tests, `make`, `pnpm build`, pytest, backtests) runs with Low Power Mode off, and the owner's own setting comes back when the last heavy job ends. The command stays in its own shell (`cd`, exit code unchanged); a detached watcher restores the setting even after `exit` or a kill. Text in quotes and heredocs is ignored, commands over `ssh` are left alone. One-time [`bin/power-setup.sh`](bin/power-setup.sh) (sudo) allows exactly these `pmset lowpowermode` calls without a password and turns off idle sleep on battery |
+| [`hooks/browser-tabs.py`](hooks/browser-tabs.py) and [`bin/pw-ext-mcp.mjs`](bin/pw-ext-mcp.mjs) | For a Playwright MCP in `--extension` mode (the owner's real Chrome). Each session gets its own tabs and can never reuse the owner's, while `browser_close` and the session end leave them all open, so parallel sessions piled up duplicates. The wrapper makes `browser_close` and the session end close that session's tabs. The Stop hook asks once to close them when a turn used the real Chrome and left tabs open. Wire it as `"command": "node", "args": ["/Users/<you>/.claude/bin/pw-ext-mcp.mjs", "@playwright/mcp@latest", "--extension", "--background"]` (an absolute path: MCP args are not shell-expanded). |
 | [`hooks/rustfmt-on-edit.py`](hooks/rustfmt-on-edit.py) | After Claude edits a `.rs` file, formats that file only (through stdin, so `mod` children are untouched) with the crate's edition, so CI's `cargo fmt --check` does not fail. Never blocks: errors go to stderr, exit 0. Global, so it also covers sessions started in a repo or a worktree |
 | [`agents/critical-reviewer.md`](agents/critical-reviewer.md) | A fresh read-only reviewer for diffs that can move money. It loads real failure classes from memory |
 | [`evals/`](evals/run.py) and [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
@@ -129,11 +130,13 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
 │   ├── resource-ledger.py          # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
+│   ├── browser-tabs.py             # Stop: close the tabs this session opened in the owner's Chrome
 │   ├── rustfmt-on-edit.py          # PostToolUse(Edit/Write): rustfmt only the edited .rs file
 │   ├── heavy-wrap.py               # PreToolUse(Bash): heavy local command runs with Low Power Mode off
 │   └── self-improve-log.py         # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
 ├── bin/
 │   ├── heavy                       # holds Low Power Mode off for a job, restores the owner's setting
+│   ├── pw-ext-mcp.mjs              # Playwright --extension wrapper: browser_close and session end close its tabs
 │   └── power-setup.sh              # one-time sudo: exact pmset rule in sudoers.d, no idle sleep on battery
 ├── agents/
 │   ├── scout.md                    # haiku/medium — mechanical collection, no judgement
