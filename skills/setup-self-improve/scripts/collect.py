@@ -122,6 +122,20 @@ def skills_in(d):
 MID_ASK_CALLS = 15
 EDITS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # writes to real files only: redirects into /tmp, /dev or a $VAR (temp logs) do not count
+# Same as hooks/ask-gate.py: a `>` inside a quoted string or a heredoc body (SQL, inline Python) is not a redirect.
+HEREDOC = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n)(?:.*?\n)?[ \t]*\3[ \t]*(?=\n|$)", re.S)
+QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
+ASK_DENIED = "PreToolUse:AskUserQuestion hook error"
+# Same as hooks/ask-gate.py: writing the plan file, memory or a skill is planning, not a mid-task edit.
+PLANNING_PATHS = re.compile(r"/\.plans/|/\.claude/(?!worktrees/)(?:projects/[^/]+/memory/|skills/|CLAUDE\.md|self-improve/)")
+
+
+def shell_only(cmd):
+    if len(cmd) > 20000:
+        return cmd
+    return QUOTED.sub("Q", HEREDOC.sub(lambda m: m.group(1), cmd))
+
+
 BASH_EDIT = re.compile(r"\bsed\s+-i|(?<![<>&0-9])>>?\s*(?![\s&>]|/tmp|/private/tmp|/dev/|\$)\S|\btee\s+(?:-a\s+)?(?!/tmp|/dev/|\$)\S|\bgit\s+(?:commit|apply)\b")
 
 
@@ -133,6 +147,7 @@ def parse(path):
     calls_since_prompt, early_asks, mid_asks, agents = 0, 0, 0, 0
     edited, mid_recommended = False, 0
     mid_rec_at, restarts, reply_ts, turn_ts = [], 0, "", []
+    ask_kind, denied_asks = {}, 0  # tool_use id -> (mid?, recommended?, stamp), to take back a question the ask-gate denied
     try:
         f = open(path, encoding="utf-8", errors="ignore")
     except OSError:
@@ -182,22 +197,39 @@ def parse(path):
                     if x.get("type") == "tool_use":
                         calls_since_prompt += 1
                         agents += x.get("name") == "Agent"
-                        edited = edited or x.get("name") in EDITS or (
-                            x.get("name") == "Bash" and bool(BASH_EDIT.search(str((x.get("input") or {}).get("command", "")).replace("2>&1", "").replace(">/dev/null", ""))))
+                        inp = x.get("input") or {}
+                        planning = (PLANNING_PATHS.search(str(inp.get("file_path", ""))) if x.get("name") in EDITS else
+                                    PLANNING_PATHS.search(str(inp.get("command", ""))) and not re.search(r"\bsed\s+-i|\bgit\s+(?:commit|apply)", str(inp.get("command", ""))))
+                        edited = edited or (not planning and x.get("name") in EDITS) or (
+                            not planning and x.get("name") == "Bash" and bool(BASH_EDIT.search(shell_only(str((x.get("input") or {}).get("command", "")).replace("2>&1", "").replace(">/dev/null", "")))))
                     if x.get("type") == "tool_use" and x.get("name") == "AskUserQuestion":
                         # CLAUDE.md: questions go in the first reply, after looking, before changing anything.
                         if edited or calls_since_prompt > MID_ASK_CALLS:
                             mid_asks += 1
                             labels = json.dumps((x.get("input") or {}).get("questions") or [], ensure_ascii=False)
-                            if "Recommended" in labels or "Рекоменд" in labels:
+                            rec = "Recommended" in labels or "Рекоменд" in labels
+                            if rec:
                                 mid_recommended += 1
-                                mid_rec_at.append(ts or "")
+                                mid_rec_at.append((ts or "", x.get("id") or ""))
+                            ask_kind[x.get("id")] = (True, rec, (ts or "", x.get("id") or ""))
                         else:
                             early_asks += 1
+                            ask_kind[x.get("id")] = (False, False, None)
                         qs = (x.get("input") or {}).get("questions") or []
                         pending_ask[x.get("id")] = [q.get("question", "") for q in qs if isinstance(q, dict)]
             if d.get("type") == "user" and isinstance(content, list):
                 for x in content:
+                    if (isinstance(x, dict) and x.get("type") == "tool_result" and x.get("tool_use_id") in ask_kind
+                            and ASK_DENIED in text_of(x.get("content"))):
+                        mid, rec, stamp = ask_kind.pop(x["tool_use_id"])  # the hook worked: the owner never saw this question
+                        denied_asks += 1
+                        mid_asks -= mid
+                        early_asks -= not mid
+                        if rec:
+                            mid_recommended -= 1
+                            mid_rec_at.remove(stamp)
+                        pending_ask.pop(x["tool_use_id"], None)
+                        continue
                     if isinstance(x, dict) and x.get("type") == "tool_result" and x.get("tool_use_id") in pending_ask:
                         asks.append((pending_ask.pop(x["tool_use_id"]), TAG.sub("", text_of(x.get("content")))[:600]))
     if prompts:
@@ -208,9 +240,9 @@ def parse(path):
     english_replies = len(lang_at)
     no_response = sum(rp.strip().rstrip(".") == "No response requested" for rp in turns)
     return {"prompts": prompts, "turns": turns, "asks": asks, "uses": uses, "title": title, "cwd": cwd, "first": first, "last": last,
-            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "agents": agents,
+            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "denied_asks": denied_asks, "agents": agents,
             "english_replies": english_replies, "no_response": no_response, "restarts": restarts,
-            "hits_at": {"mid_recommended": mid_rec_at, "english_replies": lang_at}}
+            "hits_at": {"mid_recommended": mid_rec_at, "english_replies": [(t, "") for t in lang_at]}}
 
 
 def cut(s, n):
@@ -267,7 +299,7 @@ def main():
     oldest = min((os.path.getmtime(p) for p in all_paths), default=now.timestamp())
     last_use = {}
     rows = []
-    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "agents": 0, "english_replies": 0, "no_response": 0, "restarts": 0}
+    asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "denied_asks": 0, "agents": 0, "english_replies": 0, "no_response": 0, "restarts": 0}
     mid_sessions, lang_sessions, no_response_sessions, restart_sessions = [], [], [], []
     hook_dir = os.path.join(HOME, ".claude", "hooks")
     hook_since = {}
@@ -277,6 +309,7 @@ def main():
         except OSError:
             hook_since[k] = None  # no hook installed: every hit is a miss of the text rule
     after_hook = {k: [] for k in HOOKS}
+    seen_hits = set()
     window = {p for p in all_paths if os.path.getmtime(p) >= since.timestamp()} | {p for p in hook_paths if os.path.exists(p) and os.path.getmtime(p) >= since.timestamp()}
     for path in all_paths:
         p = parse(path)
@@ -303,7 +336,11 @@ def main():
                 restart_sessions.append(sid)
             for k, stamps in p["hits_at"].items():
                 # a hit with no timestamp counts as after the hook: a miss report errs toward showing it
-                after_hook[k] += [f"{sid} {t[:16] or '?'}" for t in stamps if not hook_since[k] or not t or t[:19] >= hook_since[k]]
+                # a forked or continued session repeats its parent's transcript: one question (same tool_use id) is one hit
+                for t, ask_id in stamps:
+                    if (not hook_since[k] or not t or t[:19] >= hook_since[k]) and not (ask_id and (k, ask_id) in seen_hits):
+                        seen_hits.add((k, ask_id))
+                        after_hook[k].append(f"{sid} {t[:16] or '?'}")
     for path in sub_paths:
         p = parse(path)
         for s, day in (p or {}).get("uses", []):
@@ -356,7 +393,7 @@ def main():
                "restart_sessions": restart_sessions, "hook_installed": hook_since,
                **{k + "_after_hook": v for k, v in after_hook.items()}}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
-    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} restarts={asks_total['restarts']} mid_recommended_after_hook={len(after_hook['mid_recommended'])} english_replies_after_hook={len(after_hook['english_replies'])} history_from={summary['history_from']} -> {a.out}")
+    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} denied_asks={asks_total['denied_asks']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} restarts={asks_total['restarts']} mid_recommended_after_hook={len(after_hook['mid_recommended'])} english_replies_after_hook={len(after_hook['english_replies'])} history_from={summary['history_from']} -> {a.out}")
 
 
 if __name__ == "__main__":

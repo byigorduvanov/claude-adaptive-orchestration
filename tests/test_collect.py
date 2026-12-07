@@ -38,6 +38,21 @@ lines = [
         {"type": "tool_use", "id": "t9", "name": "AskUserQuestion", "input": {"questions": [
             {"question": "352 or 384?", "options": [{"label": "352 (Recommended)"}, {"label": "384"}]}]}}]}},
     {"type": "user", "isSidechain": False, "timestamp": now, "message": {"content": "<task-notification>x</task-notification>"}},
+    # 2026-12-07: quoted SQL with `>` is not an edit (the question after it is early); a question the ask-gate
+    # denied never reached the owner (denied_asks, not mid_recommended).
+    {"type": "user", "isSidechain": False, "timestamp": now, "message": {"content": "нова задача: порахуй трейди"}},
+    {"type": "assistant", "isSidechain": False, "timestamp": now, "message": {"content": [
+        {"type": "tool_use", "id": "q1", "name": "Bash", "input": {"command": "ssh box \"psql -c \\\"select count(*) from trades where created_at>now()-interval '60 days'\\\"\""}},
+        {"type": "tool_use", "id": "t10", "name": "AskUserQuestion", "input": {"questions": [
+            {"question": "Which venues?", "options": [{"label": "All six (Recommended)"}, {"label": "Two"}]}]}}]}},
+    {"type": "user", "isSidechain": False, "timestamp": now, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t10", "content": "User answered: All six"}]}},
+    {"type": "assistant", "isSidechain": False, "timestamp": now, "message": {"content": [
+        {"type": "tool_use", "id": "e2", "name": "Edit", "input": {}},
+        {"type": "tool_use", "id": "t11", "name": "AskUserQuestion", "input": {"questions": [
+            {"question": "Window 60 s or 10 min?", "options": [{"label": "60 s (Recommended)"}, {"label": "10 min"}]}]}}]}},
+    {"type": "user", "isSidechain": False, "timestamp": now, "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t11", "content": "PreToolUse:AskUserQuestion hook error: Mid-task question with a (Recommended) option: take it"}]}},
     {"type": "custom-title", "customTitle": "Fix the gate"},
     "not json at all",
 ]
@@ -110,8 +125,9 @@ check("task-notification" not in dig, "app events are not owner prompts")
 check("Which account?" in dig and "acc-2" in dig, "AskUserQuestion Q/A in digest")
 check("Skills used: used-skill" in dig and "Done, proof below." in dig, "skills and last reply in digest")
 check(open(os.path.join(out, "batches.txt")).read().count("batch ") >= 1, "batches written")
-check((summary["early_asks"], summary["mid_asks"], summary.get("mid_recommended"), summary["agents"]) == (1, 1, 1, 1),
+check((summary["early_asks"], summary["mid_asks"], summary.get("mid_recommended"), summary["agents"]) == (2, 1, 1, 1),
       f"asks early/mid/mid_rec/agents {summary.get('early_asks')}/{summary.get('mid_asks')}/{summary.get('mid_recommended')}/{summary.get('agents')} (before any edit = early, after an Edit = mid, with a Recommended option)")
+check(summary.get("denied_asks") == 1, f"denied_asks {summary.get('denied_asks')} (the ask-gate deny is the hook working, not a mid-task question)")
 check(summary["mid_ask_sessions"] == ["s1"], f"mid_ask_sessions {summary.get('mid_ask_sessions')}")
 check(summary.get("english_replies") == 2 and sorted(summary.get("english_reply_sessions")) == ["s2", "s3"],
       f"english_replies {summary.get('english_replies')} (s2: only the English reply to 'продовжуй'; not the API error, not the English brief, not Ukrainian prose with code/paths; s3: the first turn only, the second ends in an app API error)")
@@ -121,5 +137,5 @@ check(summary.get("mid_recommended_after_hook") == [], f"mid_recommended_after_h
 check(len(summary.get("english_replies_after_hook") or []) == 2,
       f"english_replies_after_hook {summary.get('english_replies_after_hook')} (reply-language installed an hour before both hits: both count)")
 check("/Users/me/work/Claude-AI" in open(os.path.join(out, "sessions.md")).read(), "Cyrillic look-alike letter in a folder name folded to Latin")
-print(f"collect: 16 checks, {failures} failed")
+print(f"collect: 17 checks, {failures} failed")
 sys.exit(1 if failures else 0)

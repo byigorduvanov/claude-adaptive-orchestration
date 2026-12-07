@@ -11,6 +11,10 @@ Allowed even mid-task: questions about the rule's exceptions (deletion, force-pu
 order size / more money at risk) and anything about live trading or payouts; those words in the question or
 options let it through. It errs toward letting a money question through: a wrong deny there costs more than a
 needless question.
+A `>` counts as a file write only outside quotes and heredoc bodies: `created_at>now()` in a quoted psql query or
+`a > b` in inline Python made read-only looking count as an edit and denied task-kickoff's up-front questions
+(2026-12-07 replay: 2aa6f345 and its two forks). The cost: a write hidden inside `bash -c '...'` or `ssh box '...'`
+is not seen as an edit, which again errs toward letting a question through.
 Exits 0 always; a block is a JSON `deny` with the reason, which Claude sees and acts on.
 """
 import json
@@ -20,11 +24,15 @@ import sys
 MID_ASK_CALLS = 15
 EDITS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 BASH_EDIT = re.compile(r"\bsed\s+-i|(?<![<>&0-9])>>?\s*(?![\s&>]|/tmp|/private/tmp|/dev/|\$)\S|\btee\s+(?:-a\s+)?(?!/tmp|/dev/|\$)\S|\bgit\s+(?:commit|apply)\b")
+HEREDOC = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n)(?:.*?\n)?[ \t]*\3[ \t]*(?=\n|$)", re.S)
+QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 RECOMMENDED = re.compile(r"recommended|рекоменд", re.I)
 EXCEPTIONS = re.compile(r"\bremov|\bwipe|\bdestroy|shut ?down|\bdrop\b|\bзнищ|\bприбра|\bстер|\bpayment|\bоплат|\bплатіж|\bleverage|\bплеч|\bкапітал|\bcapital|trade size|\bnotional|\bгрош|\bdelet|\bвидал|force[- ]?push|--force|\bteardown|\btear down|\bterminat|\bзнести|\bзнес|\border size|розмір ордер|"
                         r"mainnet|real money|реальн\w* грош|більше грошей|ризик\w* грош|"
                         # live money: trading or payout parameters stay the owner's call (2026-11-28 replay: fa0df1dd, 8734cc4b)
                         r"\blive\b|\bжив\w*|\bTP\b|\bSL\b|\bстоп-?лос|\bтейк|\bордер|\b(?:place|limit|market|stop|open|close) orders?\b|\bпозиці|\bpositions?\b|\bкупів|\bпродаж|\bbuy\b|\bsell\b|"
+                        # what the live trader buys or enters (2026-12-07 replay: 87321179, "покупку" / "запасний вхід")
+                        r"\bпокуп|\bвх[оі]д(?:у|и|ів|ом|і)?\b|"
                         r"\bwithdraw|\bвивід|\bвиводу|\bвиплат|\bpayouts?\b", re.I)
 # Writing the plan file or memory is part of planning, not of doing the task (CLAUDE.md: plan file before step 1).
 PLANNING_PATHS = re.compile(r"/\.plans/|/\.claude/(?!worktrees/)(?:projects/[^/]+/memory/|skills/|CLAUDE\.md|self-improve/)")
@@ -37,6 +45,13 @@ REASON = (
     "reverse it. Ask mid-task only for deletion, force-push, live infra teardown or more money at risk; if this is "
     "one of those, name it in the question and ask again."
 )
+
+
+def shell_only(cmd):
+    """The command without heredoc bodies and with each quoted string folded to `Q`, so only real redirects remain."""
+    if len(cmd) > 20000:  # the two patterns are quadratic on a pathological command (review 2026-12-07: 32 KB took 6 s)
+        return cmd
+    return QUOTED.sub("Q", HEREDOC.sub(lambda m: m.group(1), cmd))
 
 
 def owner_prompt(d):
@@ -80,7 +95,7 @@ def state(path, current_id):
                     continue
                 if name == "Bash" and PLANNING_PATHS.search(str(inp.get("command", ""))) and not re.search(r"\bsed\s+-i|\bgit\s+(?:commit|apply)", str(inp.get("command", ""))):
                     continue
-                if name in EDITS or (name == "Bash" and BASH_EDIT.search(str(inp.get("command", "")).replace("2>&1", "").replace(">/dev/null", ""))):
+                if name in EDITS or (name == "Bash" and BASH_EDIT.search(shell_only(str(inp.get("command", "")).replace("2>&1", "").replace(">/dev/null", "")))):
                     edited = True
     return calls, edited
 
@@ -101,4 +116,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:  # a malformed transcript line must not turn into a hook error: never block on our own blind spot
+        pass

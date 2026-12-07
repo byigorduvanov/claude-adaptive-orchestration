@@ -48,6 +48,13 @@ worktree_edit = transcript([("Edit", {"file_path": "/r/.claude/worktrees/x/src/m
 src_memory = transcript([("Edit", {"file_path": "/r/internal/memory/pool.go"})])
 bash_plan = transcript([("Bash", {"command": "cat > ~/work/.plans/2026-11-28-x.md <<'EOF'\ngoal\nEOF"})])
 new_prompt = transcript([("Edit", {"file_path": "/a/b.py"})], prompt_after=True)
+# 2026-12-07 replay (2aa6f345, 87321179): a `>` inside quoted SQL or a heredoc body is not a redirect.
+sql_dq = transcript([("Bash", {"command": "ssh box \"sudo -u postgres psql -d statistics -At -c \\\"select source, count(distinct token) from trades where created_at>now()-interval '60 days' group by 1\\\"\""})])
+sql_sq = transcript([("Bash", {"command": "ssh box 'psql -c \"select count(*) from trades t where t.created_at > now()\"' 2>&1 | head"})])
+heredoc_py = transcript([("Bash", {"command": "python3 - <<'EOF'\nrows = [r for r in post if r['off'] >= start and r['spread'] > 0.5]\nprint(len(rows))\nEOF"})])
+heredoc_write = transcript([("Bash", {"command": "cat > src/x.py <<'EOF'\nx = 1\nEOF"})])
+quoted_target = transcript([("Bash", {"command": "echo \"a b\" > \"out/my file.txt\""})])
+export = transcript([("Bash", {"command": "ssh box \"sudo -u postgres psql -q\" < /tmp/la_export.sql > data/raw/market_trades.csv"})])
 
 cases = [
     (looked, "Which cap?", ["352 (Recommended)", "384"], False, "up-front question after looking passes"),
@@ -71,12 +78,25 @@ cases = [
     (edited, "Wipe the staging DB?", ["Wipe (Recommended)", "Keep"], False, "wipe question passes"),
     (edited, "Скільки грошей виділити?", ["100 (Рекомендовано)", "50"], False, "money amount question passes"),
     (new_prompt, "Which cap?", ["352 (Recommended)", "384"], False, "a new owner prompt resets the count; a task-notification does not count as one"),
+    (sql_dq, "Which cap?", ["352 (Recommended)", "384"], False, "2aa6f345: `created_at>now()` inside a quoted psql query is not an edit"),
+    (sql_sq, "Which cap?", ["352 (Recommended)", "384"], False, "a `>` inside single-quoted SQL is not an edit"),
+    (heredoc_py, "Which cap?", ["352 (Recommended)", "384"], False, "a comparison inside a python heredoc is not an edit"),
+    (heredoc_write, "Which cap?", ["352 (Recommended)", "384"], True, "cat > file <<EOF is still an edit"),
+    (quoted_target, "Which cap?", ["352 (Recommended)", "384"], True, "a redirect into a quoted path is still an edit"),
+    (export, "Which cap?", ["352 (Recommended)", "384"], True, "a redirect after a quoted ssh command is still an edit"),
+    (edited, "Що робити, коли приходить сигнал по монеті, для якої трейдер НЕ встиг заздалегідь підготувати й перевірити покупку?", ["Пропускати (Recommended)", "Повільний запасний вхід"], False, "87321179: what the live trader does at a signal (покупка, вхід) passes"),
+    (edited, "Які вхідні дані брати для звіту?", ["CSV (Recommended)", "JSON"], True, "'вхідні дані' is not a trade entry: denied"),
     ("/nonexistent.jsonl", "Which cap?", ["352 (Recommended)", "384"], False, "no transcript: never block"),
 ]
 for path, q, labels, want_deny, what in cases:
     code, denied = ask(path, q, labels)
     check(code == 0 and denied == want_deny, f"{what}: exit {code}, denied {denied}")
+bad = tempfile.mkstemp(suffix=".jsonl")[1]
+open(bad, "w").write(json.dumps({"type": "assistant", "message": "oops"}) + "\n" + json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "x", "name": "Bash", "input": "ls"}]}}) + "\n")
+inp = {"tool_name": "AskUserQuestion", "tool_use_id": "cur", "transcript_path": bad, "tool_input": {"questions": [{"question": "Which cap?", "options": [{"label": "352 (Recommended)"}]}]}}
+r = subprocess.run([sys.executable, HOOK], input=json.dumps(inp), capture_output=True, text=True)
+check(r.returncode == 0 and not r.stderr, f"malformed transcript lines: exit {r.returncode}, no traceback")
 r = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
 check(r.returncode == 0 and not r.stdout, "bad input: silent exit 0")
-print(f"ask-gate: {len(cases) + 1} cases, {failures} failures")
+print(f"ask-gate: {len(cases) + 2} cases, {failures} failures")
 sys.exit(1 if failures else 0)

@@ -142,3 +142,19 @@ Changelog read live on 2026-11-23: verbatim for 2.1.330 (Nov 20) and 2.1.329 (No
 | 50 | 2.1.329: `/code-review` with no target reviews the whole branch | Already use explicit targets; no change | follow |
 | 51 | 2.1.328: `"onFailure": "block"` for `mcp_tool` hooks | Could be useful for mandatory memory checks; not adding now | record |
 | 52 | 2.1.327: `/status` lists broken agent, skill and command files and keybinding errors | Useful for diagnostics after skill archiving | follow |
+
+## Weekly re-check, 2026-12-07 (changelog 2.1.333–2.1.337)
+
+Changelog read live on 2026-12-07: verbatim for 2.1.337 (Dec 4), 2.1.336 and 2.1.335 (Dec 3), 2.1.334 (Dec 1) and the Added/Changed part of 2.1.333 (Nov 30); of the 2.1.333 bug-fix list (163 items) only the first ~30 were read. Installed: 2.1.337. The hooks page lists 34 events in its table; `Interrupt` (2.1.335) was not in the part read. The 2026-11-30 run read 2.1.332 and recorded it only in its report: MCP-provided skills (beta), the `PreSkillShellCommand` hook event, `computer-use` as a reserved skill name; none needed a change here.
+
+| # | Change | Effect here | Verdict |
+|---|---|---|---|
+| 53 | 2.1.334: "Changed auto-compact's per-model auto setting to near 400K on most current 1M models, `-p` and SDK runs too"; an Auto-compact window row in `/config` | `autoCompactWindow` is set to 600000 in settings.json and the hand-off reminder fires at 400k, so the explicit value keeps the owner's choice; headless benchmark runs without that setting now compact near 400K | follow (no change) |
+| 54 | 2.1.336: status line `used_percentage` / `remaining_percentage` now "count against the auto-compact window, like `/context`" | The status line script shows `context_window.remaining_percentage`: it now means "left until compaction at 600k", not "left of 1M" | follow (no change) |
+| 55 | 2.1.335: "Added an `Interrupt` hook event that fires when a turn is interrupted and says whether a person, another session or the system stopped it" | Could tell an app restart (14 `restarts` this week) from the owner's own stop; not used yet | record |
+| 56 | 2.1.333: an `asyncRewake` hook that keeps exiting 2 now stops waking Claude after 8 in a row (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`) | No `asyncRewake` hook here; the Stop-hook loop of 2026-11-30 (17 extra turns) was a plain Stop block and was fixed in the hook | record |
+| 57 | 2.1.333: after compaction, uploaded files, downloads and saved tool results are no longer re-attached | Long sessions that pass 400k must re-read a document they still need; the hand-off brief already names files by path | follow |
+| 58 | 2.1.337: "Run in background" for a running skill in Desktop; `background: false` in frontmatter keeps it in the conversation | No skill here sets it; a skill that must ask the owner something should stay in the conversation | record |
+| 59 | 2.1.337: fixed `/loop` and session-only scheduled tasks running twice after forking an open session | Forked sessions were common this week (one question counted in up to three transcripts); the weekly collector now counts a repeated question once | follow |
+| 60 | 2.1.337: `built_in` added to the MCP server details hooks receive | No hook here branches on the MCP server | record |
+| 61 | 2.1.336: fixed "Stop not ending a turn while Claude was still loading some built-in skills"; 2.1.334: fixed plugin SessionStart hooks skipped when the plugin loaded late | Fewer stuck turns and missed claude-mem session starts; nothing to change | follow |
