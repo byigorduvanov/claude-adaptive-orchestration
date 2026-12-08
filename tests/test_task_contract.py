@@ -37,9 +37,10 @@ def transcript(tokens, sidechain_tokens=None):
 CTX = [
     ("fix this", transcript(420000), True),
     ("fix this", transcript(90000), False),
-    ("fix this", transcript(300000), False),
-    ("fix this", transcript(349999), False),
-    ("fix this", transcript(350000), True),
+    ("fix this", transcript(240000), False),
+    ("fix this", transcript(260000), True),
+    ("fix this", transcript(249999), False),
+    ("fix this", transcript(250000), True),
     ("fix this", transcript(200000), True, "150000"),
     ("fix this", transcript(90000, sidechain_tokens=400000), False),
     ("fix this", "/nonexistent.jsonl", False),
