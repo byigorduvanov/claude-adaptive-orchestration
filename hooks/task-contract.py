@@ -25,14 +25,14 @@ import os
 import re
 import sys
 
-CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "350000"))
+CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "250000"))
 NOTICE_STEP = 150_000
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
 NOTICE_RE = re.compile(r"Context is (\d+)k tokens, over the owner")
 USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"cache_read_input_tokens":(\d+)')
 
 CONTRACT = """Task contract (ignore for a plain question or conversation):
-1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in your first line (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
+1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in the brief (CLAUDE.md Orchestration step 3) (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
 2. Bug or incident: reproduce or prove the cause with a log line or record first, then a failing test, then the fix. Name the record, time and id you found.
 3. Port from a sibling service or module: read the sibling first, copy without new logic, list the differences.
 4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money you were not asked to touch: don't, name it in the summary.
