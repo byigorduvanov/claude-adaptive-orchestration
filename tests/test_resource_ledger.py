@@ -241,7 +241,7 @@ check("stop: kill 700 701 702" in listing and "800" not in listing and "601" not
 code, out = hook({"hook_event_name": "Stop", "session_id": "S10", "stop_hook_active": True})
 check(out == "", "stop_hook_active: no block")
 code, out = hook({"hook_event_name": "Stop", "session_id": "S10"})
-check('"block"' in out and "kill 700 701 702" in out, "live bg server: blocked once, stop by pid")
+check(out == "", "fresh run_in_background server: Stop not blocked (the harness tracks it)")
 code, msg = cli("scan")
 check("server pid 702" not in msg, f"claimed server is not reported as unknown: {msg!r}")
 # pid reused by another program later: not alive
@@ -329,6 +329,131 @@ got = open(killed).read().split() if os.path.exists(killed) else []
 check(got == ["9001", "9006"], f"headless orphans (Chrome, headless_shell) reaped; live/helper/fresh/owner/headful left: {got}")
 check(ctx(out).startswith("Terminated 2 orphaned headless browser") and "Per CLAUDE.md" not in ctx(out),
       f"reap-only notice is one line: {ctx(out)!r}")
+fakes(ps="", docker="")
+
+# ---- shared Docker VM: keep expiry re-reminds, foreign containers hold the VM reminder, users are recorded ----
+import datetime as _dt
+tr_a = os.path.join(tmp, "a.jsonl"); open(tr_a, "w").close()
+tr_b = os.path.join(tmp, "b.jsonl"); open(tr_b, "w").close()
+def age(path, seconds):
+    os.utime(path, (time.time() - seconds, time.time() - seconds))
+def stop(sid):
+    return hook({"hook_event_name": "Stop", "session_id": sid})[1]
+FOREIGN = "fff111\tpriceless_cohen\t\t\tUp 2 minutes\trust:1-bookworm\n"
+
+fakes(ps=VM, docker="")
+# gap 1: a keep that ran out earns one more reminder
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm1.jsonl")
+bash("A", "colima start --memory 6 > /tmp/c.log 2>&1", tr=tr_a)
+vm_id = ids()[-1]
+out = stop("A")
+check('"block"' in out and vm_id in out and "docker ps" in out, f"VM launcher reminded, with the docker ps note: {out[:300]}")
+cli("keep", vm_id, "--why", "tests", "--until", _dt.datetime.fromtimestamp(time.time() + 1.5).isoformat(), sid="A")
+check(stop("A") == "", "keep still valid: silent")
+time.sleep(2)
+out = stop("A")
+check('"block"' in out and vm_id in out, f"keep ran out: reminded again: {out[:200]}")
+check(stop("A") == "", "after the second reminder: silent again")
+cli("keep", vm_id, "--why", "more", "--until", _dt.datetime.fromtimestamp(time.time() + 1.5).isoformat(), sid="A")
+time.sleep(2)
+check('"block"' in stop("A"), "second keep ran out: reminded again")
+
+# gap 2: a container that is not this session's own holds the VM reminder without using it up
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm2.jsonl")
+fakes(ps=VM, docker=FOREIGN)
+bash("A", "colima start", tr=tr_a)
+vm_id = ids()[-1]
+check(stop("A") == "", "foreign container runs in the VM: no reminder to stop it")
+fakes(ps=VM, docker="FAIL")
+check(stop("A") == "", "docker CLI failed: no reminder")
+fakes(ps=VM, docker="")
+out = stop("A")
+check('"block"' in out and vm_id in out, f"container gone: reminder comes now (was not used up): {out[:200]}")
+# own compose project in the VM does not hold the reminder; both are listed
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm2b.jsonl")
+fakes(ps=VM, docker="")
+bash("A", "colima start", tr=tr_a)
+fakes(ps=VM, docker=DC)
+bash("A", "docker compose up -d", cwd="/w/shop", tr=tr_a)
+out = stop("A")
+check('"block"' in out and "colima stop" in out and "docker compose -p shopx stop" in out,
+      f"own compose only: VM and compose both reminded: {out[:300]}")
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm2c.jsonl")
+fakes(ps=VM, docker="")
+bash("A", "colima start", tr=tr_a)
+fakes(ps=VM, docker=DC)
+bash("A", "docker compose up -d", cwd="/w/shop", tr=tr_a)
+cid = [i for i in ids() if i != ids()[0]][0]
+cli("keep", cid, "--why", "db for the owner", "--for", "24h", sid="A")
+out = stop("A")
+check("colima stop" not in out, f"own compose kept: VM not offered for stopping: {out[:300]}")
+
+# gap 3: a session that only used the running VM is a user: reminded, counted as active, not as owner
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm3.jsonl")
+fakes(ps=VM, docker="")
+bash("A", "colima start", tr=tr_a)
+vm_id = ids()[-1]
+cli("keep", vm_id, "--why", "A tests", "--for", "4h", sid="A")
+for sid, cmd in (("B", "cd /w/mono && scripts/test-linux.sh --quiet"), ("C", "git commit -m 'docker compose up -d'"),
+                 ("D", "ssh box docker ps"), ("E", "bash -c 'docker run --rm alpine true'"), ("I", "docker ps -a"), ("J", "colima list"), ("F", "colima start 2>&1"),
+                 ("G", "cat <<'X'\ndocker ps\nX"), ("H", "bash scripts/test-linux.sh")):
+    bash(sid, cmd, tr=tr_b, stdout="colima is already running" if sid == "F" else "")
+os.environ["RESOURCE_LEDGER"] = env["RESOURCE_LEDGER"]
+users = set(rl.load()[vm_id].get("users") or {})
+for cmd, want in (("docker ps -a", False), ("colima list", False), ("colima status 2>&1", False), ("docker volume ls", False),
+                  ("docker compose ps", False), ("docker inspect -f '{{.Name}}' x", False), ("docker system df -v", False),
+                  ("colima stop", False), ("docker run --rm alpine true", True), ("docker compose up -d", True),
+                  ("docker compose -f a.yml up -d", True), ("docker exec pg psql -c 1", True), ("colima ssh -- df -h", True),
+                  ("timeout 900 docker run --rm rust cargo test", True), ("docker volume rm x", False),
+                  ("docker compose -f ci.yml ps", False), ("docker compose -p x logs -f", False),
+                  ("docker compose -f a.yml config", False), ("docker --context colima ps", False),
+                  ("docker -H unix:///x ps", False), ("docker stop foo", False), ("docker compose down", False),
+                  ("docker image prune -f", False), ("docker pull rust:1", False), ("lima ls", False),
+                  ("lima uname -a", True), ("DOCKER_HOST=ssh://box docker run x", False),
+                  ("docker --context remote run x", False), ("docker --context=colima run x", True),
+                  ("docker compose -f a.yml -p x up -d", True), ("docker compose --file=a.yml run --rm t", True)):
+    check(rl.uses_docker(cmd) == want, f"uses_docker({cmd!r}) == {want}")
+check(users == {"B", "E", "F", "H"}, f"users: docker/colima/test-linux.sh runs only, not text or ssh: {sorted(users)}")
+check(len(ids()) == 1, f"colima start on a running VM is a use, not a second launch: {ids()}")
+check(stop("B") == "", "user B: VM kept by A: silent")
+cli("keep", vm_id, "--why", "x", "--until", _dt.datetime.fromtimestamp(time.time() + 1).isoformat(), sid="A")
+time.sleep(1.5)
+age(tr_a, 20 * 60); age(tr_b, 20 * 60)  # the others quiet past OTHERS_ACTIVE_S
+out = stop("B")
+check('"block"' in out and vm_id in out and "by another session" in out, f"keep ran out: user B reminded: {out[:300]}")
+fakes(ps=VM, docker=FOREIGN)
+check(stop("E") == "", "user E: a container runs: held")
+check(stop("C") == "", "C only wrote text about docker: never reminded")
+fakes(ps=VM, docker="")
+# A (owner) active: user E is held
+age(tr_a, 60); age(tr_b, 60)
+check(stop("E") == "", "owner A active within 10 min: user E held (A may be between test runs)")
+age(tr_a, 20 * 60); age(tr_b, 20 * 60)
+out = stop("E")
+check('"block"' in out and vm_id in out, f"everyone else quiet 20 min, VM empty: user E reminded: {out[:200]}")
+# scan: the VM is not STALE while any user is active; STALE once all are quiet
+age(tr_a, 3 * 3600); age(tr_b, 60)
+fakes(ps=VM, docker="")
+code, msg = cli("scan", sid="Z")
+check(f"STALE {vm_id}" not in msg, f"owner quiet, a user active: not STALE: {msg!r}")
+age(tr_b, 40 * 60)
+code, msg = cli("scan", sid="Z")
+check(f"STALE {vm_id}" in msg, f"keep ran out, VM empty, everyone quiet 40 min: STALE: {msg!r}")
+fakes(ps=VM, docker=FOREIGN)
+code, msg = cli("scan", sid="Z")
+check(f"STALE {vm_id}" not in msg, f"a container runs: the 2 h rule applies, not STALE yet: {msg!r}")
+age(tr_b, 3 * 3600)
+code, msg = cli("scan", sid="Z")
+check(f"STALE {vm_id}" in msg, f"everyone quiet 3 h: STALE even with a container: {msg!r}")
+# a never-kept VM: 40 min quiet is not enough (short window is only for a keep that ran out)
+env["RESOURCE_LEDGER"] = os.path.join(tmp, "state", "vm4.jsonl")
+os.environ["RESOURCE_LEDGER"] = env["RESOURCE_LEDGER"]
+fakes(ps=VM, docker="")
+open(tr_a, "w").close()
+bash("A", "colima start", tr=tr_a)
+age(tr_a, 40 * 60)
+code, msg = cli("scan", sid="Z")
+check("- STALE" not in msg, f"no keep, quiet 40 min: not STALE yet: {msg!r}")
 fakes(ps="", docker="")
 
 check(rl.parse_etime("03-19:49:26") == 3 * 86400 + 19 * 3600 + 49 * 60 + 26 and rl.parse_etime("05:24") == 324, "etime parse")

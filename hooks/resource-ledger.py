@@ -10,9 +10,15 @@ Hook modes (event from the input's hook_event_name; always exits 0, silent when 
   someone else's process. A process that already exited is not recorded. Commands sent over ssh, heredoc
   bodies, quoted text and comments are not launches.
 - Stop: when this session's entries still run and nothing keeps them, blocks the turn end once per entry:
-  stop it and record `stopped <id>`, or `keep <id> --why ... --for 4h`.
+  stop it and record `stopped <id>`, or `keep <id> --why ... --for 4h`. Once a keep runs out the session is
+  reminded again (once). A Docker VM is shared: a session that only used it (docker, colima, test-linux.sh
+  while it ran) is recorded as a user and reminded like the one that started it, and while a container that is
+  not this session's own compose/container entry runs in it, the VM reminder waits (no block, not used up). Exception: a Claude Code background
+  task (run_in_background, no own `&`/nohup/setsid/disown) younger than BGTASK_QUIET_S does not block, since
+  the harness tracks it; it is still recorded, blocks once it is older, and shows as STALE when its session idles.
 - SessionStart, and UserPromptSubmit at most once per THROTTLE_S across sessions: scans the machine and reports
-  only what needs attention: STALE entries (owner session inactive ACTIVE_S, not kept), an idle Docker VM, and
+  only what needs attention: STALE entries (owner session and every recorded user inactive ACTIVE_S, not kept;
+  a VM whose keep ran out and that runs no container: inactive EXPIRED_KEEP_ACTIVE_S), an idle Docker VM, and
   things outside the ledger (containers, orphaned Claude shells, servers started from Claude shells), each
   at most once per NOTICE_S (STALE / idle VM: STALE_NOTICE_S). A probe that fails (docker CLI timeout) is
   "unknown": nothing is marked gone and no VM is called idle.
@@ -42,6 +48,22 @@ import time
 import uuid
 
 ACTIVE_S = 2 * 3600  # an owner session whose transcript is older than this is inactive
+EXPIRED_KEEP_ACTIVE_S = 30 * 60  # a VM whose keep ran out, with no container in it: its users count as gone sooner
+DOCKER_USE_PROGS = {"docker", "docker-compose", "colima", "limactl", "lima", "nerdctl"}
+DOCKER_USE_SCRIPTS = ("test-linux.sh",)  # scripts that run their work inside the Docker VM
+# Looking is not using: a session that only ran these never becomes a VM user (nor is asked to stop the VM).
+# Teardown (stop, rm, down, prune) and registry chores do not need the VM to keep running either.
+DOCKER_LOOK = {"ps", "inspect", "stats", "images", "info", "version", "logs", "top", "system", "events", "port",
+               "diff", "history", "search", "context", "help", "stop", "rm", "rmi", "kill", "down", "pull", "push",
+               "login", "logout", "prune", "tag", "save", "wait"}
+DOCKER_LOOK_OBJ = {"volume", "image", "network", "container", "compose", "builder", "buildx"}
+DOCKER_LOOK_SUB = DOCKER_LOOK | {"ls", "list", "config", "df", "du"}
+# Global / compose options that take a value: the value is not the subcommand.
+DOCKER_VALUE_FLAGS = {"-f", "--file", "-p", "--project-name", "--project-directory", "--env-file", "--profile",
+                      "-c", "--context", "-H", "--host", "--config", "-l", "--log-level", "--ansi", "--parallel",
+                      "--progress", "--tlscacert", "--tlscert", "--tlskey"}
+LOCAL_DOCKER_CONTEXTS = {"colima", "default", "desktop-linux", "orbstack"}
+OTHERS_ACTIVE_S = 10 * 60  # Stop holds a shared VM's reminder while another user wrote its transcript this recently
 THROTTLE_S = 3 * 3600  # UserPromptSubmit scan: at most once per this many seconds, any session
 ORPHAN_MIN_S = 600
 LAUNCH_WINDOW_S = 600  # a process this young that matches the launched command is the launch
@@ -49,6 +71,8 @@ START_TOL_S = 5  # pid reuse guard: recorded start time vs ps etime
 PAUSED_SHOW_S = 7 * 86400
 NOTICE_S = 86400  # a thing outside the ledger is reported again only after this long
 STALE_NOTICE_S = 6 * 3600  # STALE entries and an idle VM: repeated at most this often
+BGTASK_QUIET_S = 2 * 3600  # a run_in_background task younger than this does not block Stop (the harness tracks it)
+DETACH_RE = re.compile(r"\b(nohup|setsid|disown|daemonize)\b|\bscreen\s+(\S+\s+)*-\w*d|\btmux\b[^|;&]*\bnew(-session)?\b[^|;&]*\s-\w*d")
 SCAN_BUDGET_S = 8  # after this, the optional VM footprint probe is skipped
 SELF = "~/.claude/hooks/resource-ledger.py"
 DOCKER_VM_MARKS = ("limactl hostagent", "com.docker.backend", "OrbStack Helper")
@@ -128,6 +152,9 @@ def load():
             s["status"], s["gone_at"] = "gone", r.get("t")
         elif ev == "reminded":
             s.setdefault("reminded", []).append(r.get("session"))
+            s.setdefault("reminded_at", {})[r.get("session")] = r.get("t")
+        elif ev == "use":
+            s.setdefault("users", {})[r.get("session")] = r.get("transcript")
     return state
 
 
@@ -569,14 +596,24 @@ def _docker_run(args):
     return detached, name
 
 
-def detect(command, cwd, background, stdout="", env=None):
+def detect(command, cwd, background, stdout="", env=None, tool_bg=None):
     """Launch candidates in one Bash command: dicts with kind, cmd, cwd, check (or 'keys' for a process
-    whose pids are resolved after launch), stop, restore."""
+    whose pids are resolved after launch), stop, restore.
+    tool_bg: the command runs as a Claude Code background task (Bash run_in_background). A segment that is
+    background only because of that, not through its own `&` / nohup / setsid / disown, is marked `bgtask`:
+    Claude Code itself tracks that task and re-invokes the session when it exits."""
     found, cur = [], cwd or os.getcwd()
+    if tool_bg is None:
+        tool_bg = background
     segs = split_cmd(command)
+    if tool_bg and (DETACH_RE.search(command) or any(b for _, b in segs)):
+        # Detached on purpose (nohup/setsid/disown/screen -d/tmux -d, or its own `&` anywhere in the command):
+        # it outlives the task shell, so it is a real leftover, never a quiet bgtask.
+        tool_bg = False
     for seg, bg in segs:
         tok, envp = _strip_prefix(_tokens(seg))
         tok = _no_redirects(tok)  # `colima start 2>&1`: a redirect is not an argument (2026-11-30: profile "2>&1")
+        bgtask = tool_bg and not bg
         bg = bg or background
         if not tok:
             continue
@@ -586,7 +623,7 @@ def detect(command, cwd, background, stdout="", env=None):
             cur = d if os.path.isabs(d) else os.path.normpath(os.path.join(cur, d))
             continue
         if prog in ("bash", "sh", "zsh") and len(tok) > 2 and tok[1] in ("-c", "-lc"):
-            for r in detect(tok[2], cur, bg, stdout):
+            for r in detect(tok[2], cur, bg, stdout, tool_bg=bgtask):
                 found.append(r)
             continue
         if prog == "ssh":
@@ -594,7 +631,10 @@ def detect(command, cwd, background, stdout="", env=None):
             if fwd and ("N" in flags or "f" in flags or bg):
                 found.append({"kind": "tunnel", "cmd": seg, "cwd": cur, "keys": _ps_keys(tok), "restore": seg})
             elif bg:
-                found.append({"kind": "process", "cmd": seg, "cwd": cur, "keys": _ps_keys(tok), "restore": seg})
+                r = {"kind": "process", "cmd": seg, "cwd": cur, "keys": _ps_keys(tok), "restore": seg}
+                if bgtask and "f" not in flags:  # ssh -f forks away from the task shell
+                    r["bgtask"] = True
+                found.append(r)
             continue  # whatever follows the host runs on the remote machine
         if prog == "colima" and len(tok) > 1 and tok[1] == "start":
             prof = None
@@ -679,7 +719,10 @@ def detect(command, cwd, background, stdout="", env=None):
                 found.append(r)
             continue
         if bg and prog not in TRIVIAL:
-            found.append({"kind": "process", "cmd": seg, "cwd": cur, "keys": _ps_keys(tok), "restore": seg})
+            r = {"kind": "process", "cmd": seg, "cwd": cur, "keys": _ps_keys(tok), "restore": seg}
+            if bgtask:
+                r["bgtask"] = True
+            found.append(r)
     return found
 
 
@@ -722,6 +765,69 @@ def resolve(r, probe, t):
     return r
 
 
+def uses_docker(command):
+    """The command runs something in the Docker VM: docker / compose / colima itself, or a script that does
+    (test-linux.sh). Text that is not run (commit messages, heredoc bodies) and commands sent over ssh do not count."""
+    for seg, _ in split_cmd(command):
+        tok, _env = _strip_prefix(_tokens(seg))
+        tok = _no_redirects(tok)
+        if not tok:
+            continue
+        prog = os.path.basename(tok[0])
+        if prog in DOCKER_USE_PROGS:
+            args, remote, i = [], False, 1
+            while i < len(tok):
+                x = tok[i]
+                if x.startswith("-"):
+                    flag, _, val = x.partition("=")
+                    if flag in DOCKER_VALUE_FLAGS and not val and i + 1 < len(tok):
+                        i += 1
+                        val = tok[i]
+                    if flag in ("-c", "--context", "-H", "--host") and prog == "docker" and not args and \
+                            val and val not in LOCAL_DOCKER_CONTEXTS:
+                        remote = True
+                else:
+                    args.append(x)
+                i += 1
+            if remote or "DOCKER_HOST" in _env or _env.get("DOCKER_CONTEXT", "colima") not in LOCAL_DOCKER_CONTEXTS:
+                continue  # another Docker engine, not the shared VM
+            args = args or ["--version"]
+            if prog in ("colima", "limactl"):
+                if args[0] in ("start", "shell", "ssh"):
+                    return True
+                continue
+            if prog == "lima":
+                if args[0] not in ("ls", "list", "info", "--version"):
+                    return True
+                continue
+            if args[0] in DOCKER_LOOK or (prog == "docker-compose" and args[0] in DOCKER_LOOK_SUB) or (
+                    args[0] in DOCKER_LOOK_OBJ and (len(args) < 2 or args[1] in DOCKER_LOOK_SUB)):
+                continue
+            return True
+        if prog.endswith(DOCKER_USE_SCRIPTS):
+            return True
+        if prog in ("bash", "sh", "zsh"):
+            if len(tok) > 2 and tok[1] in ("-c", "-lc"):
+                if uses_docker(tok[2]):
+                    return True
+            elif len(tok) > 1 and os.path.basename(tok[1]).endswith(DOCKER_USE_SCRIPTS):
+                return True
+    return False
+
+
+def record_use(data, state, probe):
+    """A session that runs something in a Docker VM another session started becomes one of its users."""
+    sid = data.get("session_id")
+    if not sid:
+        return
+    for s in state.values():
+        if s.get("kind") != "vm" or s["status"] != "running" or s.get("session") == sid or sid in (s.get("users") or {}):
+            continue
+        if alive(s, probe) is True:
+            append({"ev": "use", "id": s["id"], "session": sid, "transcript": data.get("transcript_path")})
+            s.setdefault("users", {})[sid] = data.get("transcript_path")
+
+
 def on_post_tool(data):
     if data.get("tool_name") != "Bash":
         return
@@ -739,10 +845,17 @@ def on_post_tool(data):
         cands = [c for c in cands if c["kind"] != "vm"]
     if out_all.strip() and re.search(r"\bRunning\b", out_all) and not re.search(r"\b(Started|Created|Recreated|Starting|Creating)\b", out_all):
         cands = [c for c in cands if c["kind"] != "compose"]
+    probe, t, state = None, now(), None
+    try:
+        if uses_docker(cmd):
+            probe, state = Probe(), load()
+            record_use(data, state, probe)
+    except Exception:
+        probe, state = None, None  # a bad use record must never cost the launch record below
     if not cands:
         return
-    probe, t = Probe(), now()
-    state = load()
+    probe = probe or Probe()
+    state = state if state is not None else load()
     for c in cands:
         r = resolve(c, probe, t)
         if not r:
@@ -762,6 +875,48 @@ def kept(s, t):
     return isinstance(u, (int, float)) and u > t
 
 
+def reminded_since_keep(s, sid):
+    """This session was already reminded of the entry, and no keep has run out since (a keep given after the
+    reminder that has now expired earns one more reminder)."""
+    last = (s.get("reminded_at") or {}).get(sid)
+    if last is None:
+        return sid in (s.get("reminded") or [])
+    u = s.get("keep_until")
+    return not (isinstance(u, (int, float)) and u > last)
+
+
+def own_claims(state, sid, t):
+    """Compose projects and containers this session's running entries stand for. A kept one is work that goes
+    on, so it is not counted: it holds the VM like anyone else's container."""
+    projects, containers = set(), set()
+    for s in state.values():
+        if s.get("session") == sid and s["status"] == "running" and not kept(s, t):
+            c = s.get("check") or {}
+            if c.get("compose"):
+                projects.add(c["compose"])
+            if c.get("container"):
+                containers.add(c["container"])
+    return projects, containers
+
+
+def others_active(s, sid, t):
+    """Another session that started or used this VM wrote its transcript within OTHERS_ACTIVE_S."""
+    tps = [] if s.get("session") == sid else [s.get("transcript")]
+    tps += [tp for u, tp in (s.get("users") or {}).items() if u != sid]
+    for tp in tps:
+        try:
+            if tp and t - os.path.getmtime(tp) < OTHERS_ACTIVE_S:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def foreign_containers(rows, projects, names):
+    return [c for c in rows if c["project"] not in projects and not any(
+        k and (c["name"] == k or (len(k) >= 12 and c["id"].startswith(k[:12]))) for k in names)]
+
+
 def on_stop(data):
     if data.get("stop_hook_active"):
         return None
@@ -769,7 +924,8 @@ def on_stop(data):
     if not sid:
         return None
     state = load()
-    mine = [s for s in state.values() if s.get("session") == sid and s["status"] == "running"]
+    mine = [s for s in state.values() if s["status"] == "running" and
+            (s.get("session") == sid or (s.get("kind") == "vm" and sid in (s.get("users") or {})))]
     if not mine:
         return None
     probe, t, todo = Probe(), now(), []
@@ -778,15 +934,34 @@ def on_stop(data):
         if a is False:
             append({"ev": "gone", "id": s["id"], "session": sid})
             continue
-        if a is None or kept(s, t) or sid in (s.get("reminded") or []):
+        if a is None or kept(s, t) or reminded_since_keep(s, sid):
+            continue
+        if s.get("kind") == "vm":
+            # Shared VM: while something that is not this session's own unkept compose/container entry runs in
+            # it (another session's tests, this session's own docker run), or another of its sessions was active
+            # in the last OTHERS_ACTIVE_S (between two test runs), stopping it would cut that work. Wait without
+            # using up the reminder: the session still active last is reminded at its own turn end. Sessions
+            # that went quiet with the VM held are left to the scan (STALE).
+            rows = probe.docker()
+            if rows is None or foreign_containers(rows, *own_claims(state, sid, t)) or others_active(s, sid, t):
+                continue
+        if s.get("bgtask") and t - s.get("t", t) < BGTASK_QUIET_S:
+            # A Claude Code background task: the harness re-invokes this session when it exits, so ending the
+            # turn while it runs is the normal way to wait. Blocking here only bought a full-context extra turn
+            # (2026-11-30: 17 blocks on `cut`, `rm -rf`, `git fetch` inside background commands). Past
+            # BGTASK_QUIET_S it is blocked as before, and STALE still reports it once the session goes idle.
             continue
         todo.append(s)
     if not todo:
         return None
     for s in todo:
         append({"ev": "reminded", "id": s["id"], "session": sid})
-    lines = [f"- {s['id']} {s['kind']}: {s['cmd'][:120]} (started {ago(t - s['t'])} ago; stop: `{s['stop']}`)" for s in todo]
-    return ("This session started these and they are still running:\n" + "\n".join(lines) +
+    lines = [f"- {s['id']} {s['kind']}: {s['cmd'][:120]} (started {ago(t - s['t'])} ago"
+             + ("" if s.get("session") == sid else " by another session; this session used it")
+             + f"; stop: `{s['stop']}`)" for s in todo]
+    vm_note = ("\nA Docker VM is shared: right before `colima stop`, run `docker ps`; stop it only if nothing of another "
+               "session runs in it." if any(s.get("kind") == "vm" for s in todo) else "")
+    return ("This session started or used these and they are still running:\n" + "\n".join(lines) + vm_note +
             f"\nIf the work that needed them is done, stop each with its stop command and record `{SELF} stopped <id>` "
             f"(the restore command is kept). If the owner still needs one (a server they are looking at, a long job), record "
             f"`{SELF} keep <id> --why '<reason>' --for <time>`. Say in the closing message what stays running and why.")
@@ -802,12 +977,18 @@ def _within(inner, outer):
         return False
 
 
-def owner_active(s, t):
-    tp = s.get("transcript")
-    try:
-        return bool(tp) and t - os.path.getmtime(tp) < ACTIVE_S
-    except OSError:
-        return False
+def owner_active(s, t, idle_vm=False):
+    """The session that started it, or any session recorded as its user, wrote its transcript recently.
+    A VM whose keep ran out and that runs no container uses the shorter EXPIRED_KEEP_ACTIVE_S window."""
+    u = s.get("keep_until")
+    window = EXPIRED_KEEP_ACTIVE_S if (idle_vm and isinstance(u, (int, float)) and u <= t) else ACTIVE_S
+    for tp in [s.get("transcript")] + list((s.get("users") or {}).values()):
+        try:
+            if tp and t - os.path.getmtime(tp) < window:
+                return True
+        except OSError:
+            pass
+    return False
 
 
 # A headless browser whose Playwright client died (MCP server killed, app crash) is reparented to launchd and keeps
@@ -870,9 +1051,11 @@ def scan(session_id=None, cwd=None, full=False):
             claimed_pids |= probe.descendants([pid for pid, _ in c["pids"]])
         if s["kind"] == "vm":
             vm_claimed = True
+        vm_empty = s["kind"] == "vm" and probe.docker() == []
         if kept(s, t):
             kept_l.append(s)
-        elif s.get("session") == session_id or owner_active(s, t) or a is None:
+        elif s.get("session") == session_id or session_id in (s.get("users") or {}) or owner_active(s, t, vm_empty) \
+                or a is None:
             active_l.append(s)
         else:
             stale.append(s)
