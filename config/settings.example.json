@@ -67,6 +67,16 @@
         "hooks": [
           {
             "type": "command",
+            "command": "$HOME/.claude/hooks/delete-gate.py",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
             "command": "$HOME/.claude/hooks/heavy-wrap.py",
             "timeout": 5
           }

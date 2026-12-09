@@ -65,6 +65,7 @@ flowchart LR
 | [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
 | [`hooks/reply-language.py`](hooks/reply-language.py) | Stop hook: when the owner wrote in Ukrainian and the closing text is English prose, asks once for the closing text in Ukrainian |
 | [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
+| [`hooks/delete-gate.py`](hooks/delete-gate.py) | Asks before deleting the owner's files or terminating a server: `rm -r` outside scratch/build folders, `git clean -f` / `reset --hard` / `checkout -- paths` on a dirty tree, Docker volume/image prune, `colima delete`, `aws ec2 terminate-instances` of boxes this session did not launch. Replayed on 46k past Bash calls: asks on 0.4–0.6 % |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
 | [`hooks/heavy-wrap.py`](hooks/heavy-wrap.py) and [`bin/heavy`](bin/heavy) | On a laptop in Low Power Mode, a heavy local command (cargo/go builds, Docker tests, `make`, `pnpm build`, pytest, backtests) runs with Low Power Mode off, and the owner's own setting comes back when the last heavy job ends. The command stays in its own shell (`cd`, exit code unchanged); a detached watcher restores the setting even after `exit` or a kill. Text in quotes and heredocs is ignored, commands over `ssh` are left alone. One-time [`bin/power-setup.sh`](bin/power-setup.sh) (sudo) allows exactly these `pmset lowpowermode` calls without a password and turns off idle sleep on battery |
@@ -127,6 +128,7 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── plan-gate.py                # PreToolUse(Agent): no second worker agent without a plan file
 │   ├── ask-gate.py                 # PreToolUse(AskUserQuestion): no mid-task question with a Recommended option
 │   ├── force-push-gate.py          # PreToolUse(Bash): ask only for a real force-push
+│   ├── delete-gate.py              # PreToolUse(Bash): ask before deleting files / terminating servers
 │   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login
 │   ├── resource-ledger.py          # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
