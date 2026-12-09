@@ -34,8 +34,12 @@ In the owner's language (the labels below are this owner's Ukrainian), plain wor
 Зроблю: <what will exist at the end>
 Не робитиму: <out of scope>
 Готово, коли: <the exact check from references/done-recipes.md>
-Припускаю: <defaults, each one line, so a one-word correction is enough>
+Припускаю: <defaults, each tagged inline with its source (з твоїх слів / знайшов / вгадав), so a one-word correction is enough>
 ```
+`знайшов` = code, logs, memory or a plan file. A `вгадав` that changes what the owner gets, is expensive to redo and that you cannot
+check yourself is a question (step 2), not a default; check and ask inside the first ~15 calls, and if the check cannot finish by then, ask.
+For an incident or a port the goal line names the target that applies: account, box, repo, time window. Before sending,
+silently re-read the owner's exact words against the brief. CLAUDE.md's line limits for the brief win over the 8 above.
 Then every question in ONE AskUserQuestion (up to 4; each option says what will happen; your pick first,
 "(Recommended)"). Questions about facts are wasted: ask about choices only the owner can make. Reversible delivery choices (branch, PR, file names) are defaults, not questions.
 No questions left → send the brief and start at once; it is there so the owner can correct you in one word.
@@ -54,6 +58,6 @@ A question that passes: finish everything that does not depend on it first, ask 
 blocked and what you will do meanwhile, and send a one-line `PushNotification`.
 
 ## 6. Close
-Prove done with the recipe named in the brief and quote it. List every "вирішив X, бо Y". If you had to ask
+Prove done with the recipe named in the brief and quote it. List every "вирішив X, бо Y". A guess still unconfirmed at the end is named in the report's last line. If you had to ask
 mid-task, add that fork to `references/forks.md` (one line, the session id), so the next kickoff asks it up front.
 This private list is never copied to a public repo as is: the public template is generalised by hand.

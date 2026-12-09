@@ -45,3 +45,6 @@ python3 ~/.claude/evals/critical-reviewer/run.py <id>       # one case
 It runs on the terminal `claude` login, one Opus session per case, so never on the desktop app account. It reviews with the current prompt but **without** the memory file, since memory contains the answers, and a small judge grades each report against `expect`. Reports land in `runs/<date>/`.
 
 Run it after changing the reviewer's prompt or model, and run each case more than once before trusting a difference: one result moves between runs.
+
+## Two reviewers on a money diff (2026-12-10)
+Round 1 runs the reviewer twice in parallel, once on opus and once on sonnet (`config/CLAUDE.md`, Orchestration). Basis: my 11 private cases, one run per arm: Opus caught 8 and 9, Sonnet 8; Sonnet caught a case Opus missed 3 times of 3 and missed one Opus caught; a pair caught 9 (opus + opus) and 9–10 (opus + sonnet). One run per arm, so this shows the two models miss different cases, not that one is stronger. Re-run after a model change before keeping or dropping the second reviewer. Outside evidence: arXiv 2610.01471 (one same-model plus one cross-model review caught 56.7 % of planted errors vs 42.7 % for two same-model reviews) and arXiv 2603.16244 (repeated rounds add false positives).
