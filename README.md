@@ -231,7 +231,9 @@ A `UserPromptSubmit` hook that adds this to the first owner prompt of a session 
    Done when: derive the proof yourself, state it with the shape in your first line,
    quote it at the end, or say "not verified".
 2. Bug or incident: prove the cause with a log line or record first, then a failing test, then the fix.
-3. Port: read the sibling first, copy without new logic, list the differences.
+3. Port: read the sibling first, copy without new logic, list the differences;
+   first record what the old code answers on recorded real inputs (captures, logs, DB rows), offline,
+   done = the new code gives the same answers, every difference listed with its reason.
 4. Missing facts: search first. Ask once, before the work, only what the owner alone knows.
    Mid-task, never wait: the "(Recommended)" option is the answer; list it in the summary.
 5. Money bug: keep the failing test in the repo, with real numbers from the incident.
@@ -239,9 +241,7 @@ A `UserPromptSubmit` hook that adds this to the first owner prompt of a session 
 7. After two failed fixes in a row, stop and hand over a clean prompt for a new session.
 ```
 
-Shortened here; [the script](hooks/task-contract.py) has the full text. Why a hook: `CLAUDE.md` is read at the start and fades in a long session, while the hook puts the rules next to each task. A folder with its own `.claude/task-contract.md` (the assistant vault) gets that text instead.
-
-**Context reminder.** The hook also reads the session transcript. Once the last request carried at least 350k tokens of context (`TASK_CONTRACT_CONTEXT_LIMIT`, default 350k), it tells the model to end its reply with a ready-to-paste prompt for a new session. Reason: in 14 days of my own logs, 77% of the main-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation. The limit started at 150k; I raised it to 350k on 2026-11-24.
+Shortened here; [the script](hooks/task-contract.py) has the full text. Why a hook: `CLAUDE.md` is read at the**Context reminder.** The hook also reads the session transcript. Once the last request carried at least 250k tokens of context (`TASK_CONTRACT_CONTEXT_LIMIT`), it tells the model to save the plan and state to a task file and offer a fresh session (a one-click card plus a one-line prompt), and to start no new chunk of work until the owner answers. Past the limit it repeats every 50k, refreshing the file and the card. Reason: in 14 days of my own logs, 77% of the main-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation; on 2026-12-08 sessions past 200k held 89% of all tokens. The limit started at 150k, went to 350k on 2026-11-24 and to 250k on 2026-12-08.in-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation. The limit started at 150k; I raised it to 350k on 2026-11-24.
 
 > [!NOTE]
 > It is an instruction, not a lock: the model can still break it.

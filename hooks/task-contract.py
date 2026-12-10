@@ -7,13 +7,17 @@ The hook also fires on background-agent reports and app events: those get nothin
 
 Past CONTEXT_LIMIT tokens of context it also tells the model to hand the work off to a new
 session: every request re-reads the whole conversation, so long sessions are where the cost is.
+CONTEXT_LIMIT (250k since 2026-12-08, owner: sessions past 200k hold 89% of all tokens; was 400k) must stay well below autoCompactWindow (600k in settings.json, compaction near ~567k) or
+compaction resets the context before the notice can ever fire. 2026-12-04: Anthropic's 400k default was tried and
+reverted by the owner: he wants this notice and a fresh chat, compaction only as the net for unattended plans.
 
 The full contract is printed once per session and again after a compaction; every later prompt gets one line saying
 it still applies, since the text is already in context (2026-11-28 review: the owner's A/B measured +57% tokens for
 the rules on a small task). A long prompt used to re-print it too; on 2026-11-30 that gave 21 copies in one planning
 chat and 12 in a status chat, so it was dropped.
 The context-limit notice is printed once when the limit is crossed and again only every NOTICE_STEP tokens after
-(2026-11-28 review, 23e36343: it repeated 5 times), and points to the app's one-click handoff.
+(2026-11-28 review, 23e36343: it repeated 5 times), and offers a fresh session (a card plus a one-line prompt; never `hand_off_to_session` or a fork). Each repeat (owner,
+2026-12-04: every 50k) re-saves the task file and re-offers the card with a fresh prompt, even if he kept going here.
 
 The built-in contract is for any code repo. A folder can replace it: if `.claude/task-contract.md` exists in the
 working directory or a parent, its text is printed instead (an empty file means no contract there). The trading
@@ -26,7 +30,7 @@ import re
 import sys
 
 CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "250000"))
-NOTICE_STEP = 150_000
+NOTICE_STEP = 50_000  # owner 2026-12-04: a notice at the limit and every 50k after it, each refreshing the task file and prompt
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
 NOTICE_RE = re.compile(r"Context is (\d+)k tokens, over the owner")
 USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"cache_read_input_tokens":(\d+)')
@@ -34,7 +38,7 @@ USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"c
 CONTRACT = """Task contract (ignore for a plain question or conversation):
 1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in the brief (CLAUDE.md Orchestration step 3) (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
 2. Bug or incident: reproduce or prove the cause with a log line or record first, then a failing test, then the fix. Name the record, time and id you found.
-3. Port from a sibling service or module: read the sibling first, copy without new logic, list the differences.
+3. Port from a sibling service or module: read the sibling first, copy without new logic, list the differences; before changing anything, record what the old code answers on recorded real inputs (captures, logs, DB rows), replayed offline and never against a live endpoint, and done = the new code gives the same answers on the same inputs (for another venue: that venue's recorded inputs for the same cases), every difference listed with its reason (no recorded inputs: say so in the brief and name the proof you use instead).
 4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money you were not asked to touch: don't, name it in the summary.
 5. Money bug: keep the failing test in the repo, with real numbers from the incident, not round ones.
 6. Big or vague task: interview the owner with AskUserQuestion, write the answers and steps to the plan file (CLAUDE.md, Orchestration), and build it in a fresh session that reads that file first.
@@ -53,6 +57,8 @@ def context_tokens(path):
     except (OSError, TypeError):
         return 0
     for line in reversed(tail.splitlines()):
+        if '"compact_boundary"' in line:
+            return 0  # compacted since the last request: the old usage is pre-compaction size
         if '"isSidechain":true' in line:
             continue
         m = USAGE.search(line)
@@ -117,13 +123,46 @@ def main():
     if text:
         print(SHORT_LINE if seen else text)
     used = context_tokens(path)
-    if used >= CONTEXT_LIMIT and (not last_notice or used >= last_notice + NOTICE_STEP):
+    if last_notice and used < last_notice - 10_000:
+        last_notice = 0  # context shrank without a compaction (/rewind): re-arm the first notice
+    if used >= CONTEXT_LIMIT and last_notice and used >= last_notice + NOTICE_STEP:
         print(
-            f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit. Do what this message asks. "
-            "If the work goes on, hand it off yourself: in the desktop app call `mcp__ccd_session__hand_off_to_session` "
-            "with the goal, what is done and proven, what is left, the files and commands, what proves done (one click "
-            "for the owner, never a copy-paste). Without that tool, end with a ready-to-paste prompt for a new session. "
-            "Skip it only if the owner already said to keep going here."
+            f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit (repeat; previous "
+            f"notice at {last_notice // 1000}k). Owner's rule (2026-12-04): every {NOTICE_STEP // 1000}k refresh the "
+            "hand-off, even if he said to keep going here (this overrides the first notice's skip clause). Do what this message asks first. Then 1) update the task "
+            "file with everything since the previous notice: step statuses with proof, new decisions with reasons, "
+            "new ids, paths and commands, running background jobs with id or pid, log path and ETA (in a worktree "
+            "session commit work in progress first); if there is no task file yet, create it as the first notice says. "
+            "2) Dismiss the card you offered at the previous notice (`mcp__ccd_session__dismiss_task`; ignore an "
+            "error if he already started or closed it), then offer a new one: `mcp__ccd_session__start_session` "
+            "(load it with ToolSearch), context \"fresh\", initiation \"own_initiative\", a `title` under 60 chars, "
+            "`prompt` = \"Read <task file> and continue it exactly, end to end.\", `background` = the goal and current "
+            f"state in one or two sentences, the file path and this transcript ({path}). 3) Tell him in one or two lines, in his language: context size, that the file and card were "
+            "updated, and the one-line prompt in a code block. Then go on with his message: the first notice's \"start "
+            "no new chunk of that work here\" does not apply to repeats, and this notice alone is no reason to stop "
+            "work he asked for."
+        )
+    elif used >= CONTEXT_LIMIT and not last_notice:
+        print(
+            f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit. Do what this message "
+            "asks. If the work goes on, prepare the hand-off yourself and offer the owner a new chat (owner, "
+            "2026-12-03); do not start it yourself, he decides. "
+            "1) First save everything to the task file (the case journal in ~/work/Claude-AI, else ~/work/.plans/; "
+            "the .plans/ file in code work, never inside a git repo): the plan with each step's status (done with "
+            "proof / open), the goal, the owner's requests in his words, decisions with reasons, exact ids, paths "
+            "and commands, what proves done, and running background jobs with id or pid, log path and ETA. "
+            "In a worktree session commit work in progress first, or the new chat will not see it. "
+            "2) Then offer a FRESH session, never a fork and never `mcp__ccd_session__hand_off_to_session` (both "
+            "carry this whole context, so nothing gets cheaper): load `mcp__ccd_session__start_session` with "
+            "ToolSearch and call it with context \"fresh\", initiation \"own_initiative\" (a card he starts with one "
+            "click), a `title` under 60 chars, `prompt` = \"Read <task file> and continue it exactly, end to end.\", "
+            f"`background` = one or two sentences of the goal, the file path and this transcript ({path}) to grep "
+            "for exact details. "
+            "3) Tell him in his language: context size, the task file, and the same one-line prompt in a code block, "
+            "so he can also paste it into any chat or the terminal. Until he answers, start no new chunk of that "
+            "work here, so nothing runs twice (running jobs, agents and their checks finish as planned); if he says to keep going here, dismiss the card "
+            "(`mcp__ccd_session__dismiss_task`) and continue. Without that tool, do steps 1 and 3 the same way. "
+            "Skip all this only if the owner already said to keep going here."
         )
 
 
