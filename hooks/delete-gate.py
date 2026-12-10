@@ -10,7 +10,9 @@ What asks (owner approved 2026-12-09; measured on 46k past Bash calls: 0.4-0.6 %
   folder, or a build artifact folder (target, dist, build, node_modules, __pycache__, …). `rm` without -r: not asked.
 - `git clean -f…` (not `-n`) when the repo has untracked (or, with -x/-X, ignored) files.
 - `git reset --hard`, `git checkout -- <paths>` / `git checkout .` / `git checkout -f`, `git restore <paths>` (not
-  `--staged` only) when `git status` shows tracked changes there. Repo dir unknown (ssh, a variable) → ask.
+  `--staged` only) when `git status` shows tracked changes there. Repo dir unknown (ssh, a variable) → ask. A repo
+  under /tmp, /var/folders or $TMPDIR (symlinks resolved, no --git-dir/--work-tree/GIT_DIR/GIT_WORK_TREE) is a
+  throwaway copy: not asked (owner 2026-12-10). Worktrees under ~/work/hft-wt/ are still asked.
 - Local dev data: `docker volume rm|prune`, `docker system prune`, `docker image rm|prune`, `docker rmi`,
   `docker compose down -v`, `colima delete`.
 - `aws ec2 terminate-instances`, unless every literal instance id was printed by a `run-instances` call of this same
@@ -57,6 +59,15 @@ SCRATCH_PREFIXES = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/fol
 if os.environ.get("TMPDIR"):
     SCRATCH_PREFIXES.append(os.path.realpath(os.environ["TMPDIR"]).rstrip("/") + "/")
     SCRATCH_PREFIXES.append(os.environ["TMPDIR"].rstrip("/") + "/")
+# git's "throws away uncommitted changes" check skips a repo under these: a throwaway copy there holds nothing to lose
+# (`rm -r` there is not asked either). `~/work/hft-wt/` worktrees are NOT here: they hold real unpushed work.
+TEMP_PREFIXES = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+try:  # $TMPDIR counts only when it really is a temp folder (a `TMPDIR=$HOME` would make every repo "temp")
+    _t = os.path.realpath(os.environ.get("TMPDIR") or "/tmp").rstrip("/") + "/"
+    if _t.startswith(("/private/var/folders/", "/private/tmp/", "/var/folders/", "/tmp/")):
+        TEMP_PREFIXES.append(_t)
+except (ValueError, OSError):
+    pass
 SCRATCH_WORDS = {"tmp", "temp", "tmpdir", "tempdir", "scratch", "scratchdir", "scratchpad", "tmpd", "mktemp"}
 
 
@@ -240,7 +251,115 @@ def git_dirty(repo, paths, untracked, ignored=False):
     return bool(lines)
 
 
-def git_check(w, cwd):
+SAFE_ABS = re.compile(r"/[A-Za-z0-9._/+@:=,%-]+")  # a literal absolute path: no variable, ~, glob, {} or quote
+HARMLESS_GIT_OPTS = {"--no-pager", "-P", "--no-optional-locks", "--no-replace-objects", "--literal-pathspecs",
+                     "--no-advice", "--bare"}
+# Words that put the command on another machine or in a container, where this Mac's /tmp says nothing.
+ELSEWHERE = re.compile(r"\b(ssh|mosh|docker|podman|nerdctl|kubectl|limactl|lima|colima|multipass|vagrant|orb|orbctl|"
+                       r"lxc|incus|chroot|scp|rsync)\b")
+
+
+SHUFFLE = re.compile(r"(?<![\w-])(cp|mv|ln|rsync|ditto|tar|unzip|rm|rmdir|mkdir|install|clone|worktree|init|python3?|"
+                     r"node|perl|ruby|bash|sh|zsh|eval|exec|source|tee|sed|awk|gawk|dd|truncate|patch|config|"
+                     r"submodule|update-ref|symbolic-ref|update-index|replace|alias)(?![\w-])|(?:^|[;&|(){}\n])[ \t]*\.(?=[ \t])"
+                     r"|(?:\d*|&)>>?\|?(?![ \t]*(?:&|/dev/null\b))")  # last: a redirect that writes a file
+CHAIN_STOP = re.compile(r"\|\||[;|\n(){}`]|\$\(|(?<![&>])&(?![&>])")
+
+
+# Anything that can change what a word runs: a variable or expansion (`$X dir`, `${c}d`), a function or alias over
+# `git`/`cd`, `builtin cd`, `command cd`, submodules (their git dirs may sit outside).
+DYNAMIC = re.compile(r"\$|[\w-]\s*\(\s*\)|(?<![\w-])(function|builtin|command|alias|unalias|hash|enable)(?![\w-])"
+                     r"|recurse-submodules|submodule")
+
+
+def in_temp(p):
+    r = os.path.realpath(p).rstrip("/") + "/"
+    return any(r.startswith(x) and len(r) > len(x) for x in TEMP_PREFIXES)
+
+
+def isolated_temp_repo(path):
+    """True only when git itself says the whole repo at `path` lives in a temp folder: work tree, git dir and common dir.
+    A linked worktree of an outside repo is not isolated even on a detached HEAD (`checkout -B`, `switch -C` write the
+    shared refs), and a `cp -R` of one shares the original's index and branch through its `.git` file."""
+    if REPLAY or not os.path.isdir(path):
+        return False
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", path, "rev-parse", "--path-format=absolute",
+                            "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=3, env=env)
+        if r.returncode != 0:
+            return False
+        top, gitdir, common = (r.stdout.splitlines() + ["", "", ""])[:3]
+        if not (top and gitdir and common and in_temp(top) and in_temp(path)):
+            return False
+        return in_temp(gitdir) and in_temp(common)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+
+def temp_repo(w, i, cwd, ctx, wrapped=False):
+    """The git command provably runs in an isolated temp repo. The path is trusted only from the command's own single
+    literal `-C /abs` (a `cd /abs && git` is rewritten to that by `pin_cd`) or from the call's real cwd when the call
+    never changes directory: the hook's own `cd` tracking is a guess (`cd x; …`, `cd -`, subshells)."""
+    if ctx.get("elsewhere") or ctx.get("git_env") or ctx.get("shuffles"):
+        return False
+    path, seen_c = None, 0
+    k = 1
+    while k < i:
+        a = w[k]
+        if a == "-C" and k + 1 < i:
+            seen_c += 1
+            path = w[k + 1]
+            k += 2
+        elif a in HARMLESS_GIT_OPTS:
+            k += 1
+        else:
+            return False  # -c, --config-env, --git-dir, --work-tree, -C=…, anything unknown
+    if seen_c > 1:
+        return False
+    if seen_c == 1:
+        if not SAFE_ABS.fullmatch(path):
+            return False
+    else:
+        if wrapped or ctx.get("moves") or cwd is None or cwd != ctx.get("cwd0"):
+            return False
+        path = cwd
+    return isolated_temp_repo(path)
+
+
+def pin_cd(cmd):
+    """`cd /abs && git …` → `cd /abs && git -C /abs …`: git runs there or not at all. Only when the `cd` always runs
+    when reached (not after `||`, `|`, `!`, a lone `&`) and its path is a literal absolute one."""
+    out, last = [], 0
+    for m in re.finditer(r"(?<![\w./-])cd[ \t]+(['\"]?)(/[A-Za-z0-9._/+@:=,%-]+)\1[ \t]*&&[ \t]*git(?=[ \t])", cmd):
+        line = cmd[:m.start()].rstrip(" \t")
+        prev = line.rstrip()
+        ok = prev == "" or (prev.endswith(("&&", ";", "(", "{")) and not prev.endswith(";;")) \
+            or bool(re.search(r"(^|[\s;&(){}])(then|do|else)$", prev)) \
+            or (line.endswith("\n") and not prev.endswith(("||", "|", "\\", "!")))
+        if ok:
+            out.append(cmd[last:m.end()] + " -C " + m.group(2))
+            last = m.end()
+            # later `&& git` of the same `&&`-only chain also run there (or not at all)
+            stop = CHAIN_STOP.search(cmd, last)
+            end = stop.start() if stop else len(cmd)
+            pos = last
+            for part in re.finditer(r"&&([ \t]*)([^&]*)", cmd[last:end]):
+                words = part.group(2).split()
+                if not words or words[0] != "git":
+                    break  # only a chain of git commands keeps the directory proven
+                if words[0] == "git":
+                    at = last + part.start(2) + 3
+                    out.append(cmd[pos:at] + " -C " + m.group(2))
+                    pos = at
+            last = pos
+    out.append(cmd[last:])
+    return "".join(out)
+
+
+def git_check(w, cwd, ctx=None, wrapped=False):
     cdir, i = git_split(w)
     if i >= len(w):
         return None
@@ -248,6 +367,8 @@ def git_check(w, cwd):
     repo = cwd
     if cdir is not None:
         repo = resolve(cdir, cwd)
+    if sub in ("clean", "reset", "checkout", "restore", "switch") and temp_repo(w, i, cwd, ctx or {}, wrapped):
+        return None
     if sub == "clean":
         flags = "".join(a[1:] for a in rest if re.fullmatch(r"-[A-Za-z]+", a))
         if not ("f" in flags or "--force" in rest) or "n" in flags or "--dry-run" in rest:
@@ -450,7 +571,10 @@ def analyze(w, cwd, call, ctx, vars_=None):
         if b in ("rm", "grm"):
             r = rm_check(w[j + 1:], cwd, vars_, via_xargs=any(fpg.base(x) in ("xargs", "parallel") for x in w[:j]))
         elif b == "git":
-            r = git_check(w[j:], cwd)
+            ctx["git_env"] = ctx.get("git_env") or any(k.startswith("GIT_") for k in (vars_ or {})) \
+                or any(x.startswith("GIT_") and "=" in x for x in w[:j])
+            # git behind another program (sudo -D, find -execdir, xargs, env -C …) may run in another directory
+            r = git_check(w[j:], cwd, ctx, wrapped=any(x not in KEYWORDS for x in w[:j]))
         elif b in ("docker", "docker-compose"):
             r = docker_check(w[j:], vars_)
         elif b == "colima":
@@ -574,8 +698,19 @@ def decide(data):
     inp = data.get("tool_input")
     cmd = str(inp.get("command", "")) if isinstance(inp, dict) else ""
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
-    ctx = {"transcript": data.get("transcript_path") if isinstance(data.get("transcript_path"), str) else None}
-    return check(cmd, cwd, ctx)
+    plain = re.sub(r"[\\'\"]", "", cmd)  # `con''fig`, `core.work\\tree`: quotes split words the regexes look for
+    ctx = {"transcript": data.get("transcript_path") if isinstance(data.get("transcript_path"), str) else None,
+           "cwd0": cwd, "elsewhere": bool(ELSEWHERE.search(cmd) or ELSEWHERE.search(plain)),
+           "moves": bool(re.search(r"(?<![\w-])(cd|pushd|popd|chdir|-D|--chdir|-execdir|-execdir|--working-directory|"
+                                   r"--prefix|--directory|--cwd)(?![\w-])", plain)) or "-C" in plain.replace("git -C", ""),
+           # GIT_DIR / GIT_WORK_TREE can be spelled GIT_$Y, ${G}_DIR, $'\x47IT_DIR': any upper-case GIT, ANSI-C quote
+           # or environment-setting word turns the exemption off
+           "git_env": bool(re.search(r"GIT|\$'|(?<![\w-])(export|declare|typeset|readonly|local|env|set|printf|read|"
+                                     r"mapfile)(?![\w-])", plain)),
+           # the same call may build or swap the folder after this check (`cp -R` of a linked worktree shares its
+           # git dir with the original): the temp exemption is only for git in a repo that already exists as it is
+           "shuffles": bool(SHUFFLE.search(cmd) or SHUFFLE.search(plain)) or bool(DYNAMIC.search(plain))}
+    return check(pin_cd(cmd), cwd, ctx)
 
 
 def main():

@@ -12,7 +12,9 @@ HOME = os.path.expanduser("~")
 PROJ = HOME + "/work/some-project"  # a non-scratch cwd; nothing is read there
 
 # A session transcript that launched i-0aaaaaaaaaaaaaaa1 with tag Run=probe-1207 and key pair probe-key.
-tdir = tempfile.mkdtemp(prefix="dg-test-")
+# Outside temp folders: git checks skip a repo under /tmp, /var/folders and $TMPDIR, so the fixtures live in ~/.cache.
+os.makedirs(os.path.join(HOME, ".cache"), exist_ok=True)
+tdir = tempfile.mkdtemp(prefix="dg-test-", dir=os.path.join(HOME, ".cache"))
 transcript = os.path.join(tdir, "sess.jsonl")
 with open(transcript, "w") as f:
     f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-0123456789 --key-name probe-key --tag-specifications 'ResourceType=instance,Tags=[{Key=env,Value=staging},{Key=Run,Value=probe-1207}]'"}}]}}) + "\n")
@@ -36,6 +38,25 @@ with open(os.path.join(dirty, "f"), "w") as f:
     f.write("changed\n")
 with open(os.path.join(dirty, "new.txt"), "w") as f:
     f.write("untracked\n")
+# Temp folder fixtures. Isolated (nothing outside temp to lose): a dirty full copy and a detached linked worktree of
+# that copy. Not isolated: a detached linked worktree of the dirty repo (shared refs),
+# a temp symlink to the dirty repo, a `cp -R` of a linked worktree of the dirty repo (its `.git` file
+# points at the original's git dir), and a linked worktree in temp that sits on a branch of the owner's repo.
+ttmp = os.path.realpath(tempfile.mkdtemp(prefix="dg-test-tmp-", dir="/tmp"))
+tcopy = os.path.join(ttmp, "copy")
+shutil.copytree(dirty, tcopy, symlinks=True)
+tdet = os.path.join(ttmp, "detached")
+subprocess.run(f"git -C {dirty} worktree add -q --detach {tdet} && echo x >> {tdet}/f", shell=True, check=True)
+tdetin = os.path.join(ttmp, "detached-in")
+subprocess.run(f"git -C {tcopy} worktree add -q --detach {tdetin} && echo x >> {tdetin}/f", shell=True, check=True)
+tlink = os.path.join(ttmp, "link")
+os.symlink(dirty, tlink)
+wt = os.path.join(tdir, "wt")
+subprocess.run(f"git -C {dirty} worktree add -q {wt} -b side && echo x >> {wt}/f", shell=True, check=True)
+twtcopy = os.path.join(ttmp, "wtcopy")
+shutil.copytree(wt, twtcopy, symlinks=True)
+tbranch = os.path.join(ttmp, "branch")
+subprocess.run(f"git -C {dirty} worktree add -q {tbranch} -b side2 && echo x >> {tbranch}/f", shell=True, check=True)
 
 ASK = [  # (command, cwd)
     ("rm -rf ~/work/some-project", PROJ),
@@ -75,6 +96,60 @@ ASK = [  # (command, cwd)
     ("git restore f", dirty),
     ("git restore --staged --worktree f", dirty),
     ("ssh box 'cd repo && git reset --hard origin/main'", PROJ),
+    # a temp path that is really the owner's repo, or git pointed at it from a temp folder
+    ("git checkout -- f", tlink),
+    (f"cd {tlink} && git reset --hard", PROJ),
+    (f"cd /tmp/../{dirty} && git reset --hard", PROJ),
+    (f"git --work-tree={dirty} checkout -- .", tcopy),
+    (f"git --git-dir={dirty}/.git --work-tree {dirty} reset --hard", tcopy),
+    (f"GIT_WORK_TREE={dirty} git checkout -- .", tcopy),
+    (f"export GIT_DIR={dirty}/.git; cd {tcopy} && git reset --hard", PROJ),
+    # a temp copy that shares the owner's git dir, or a temp worktree on the owner's branch
+    (f"git -C {twtcopy} checkout -q HEAD -- f", PROJ),
+    (f"cd {twtcopy} && git reset --hard", PROJ),
+    (f"git -C {tbranch} reset --hard HEAD~0", PROJ),
+    # the folder is built or swapped in the same call: the check sees the old folder
+    (f"rm -rf /tmp/rls-old && cp -R {wt} /tmp/rls-old && cd /tmp/rls-old && git checkout -q main -- f; rm -rf /tmp/rls-old", PROJ),
+    (f"rm -rf {tcopy} && cp -R {wt} {tcopy} && git -C {tcopy} reset --hard", PROJ),
+    (f"echo 'gitdir: {dirty}/.git' > {tcopy}/.git && git -C {tcopy} reset -q --hard", PROJ),
+    (f"git -C {tcopy} config core.worktree {dirty} && git -C {tcopy} reset -q --hard", PROJ),
+    (f"printf 'gitdir: {dirty}/.git' | tee {tcopy}/.git && git -C {tcopy} reset --hard", PROJ),
+    (f"sed -i '' s/a/b/ {tcopy}/.git/config && git -C {tcopy} reset --hard", PROJ),
+    (f". ./swap.sh && git -C {tcopy} reset --hard", PROJ),
+    (f"git -C {tcopy} con''fig core.work''tree {dirty} && git -C {tcopy} reset -q --hard", PROJ),
+    # a detached linked worktree in temp still shares the outside repo's refs (`checkout -B` moves its branch)
+    (f"git -C {tdet} checkout -- f", PROJ),
+    (f"cd {tdet} && git reset --hard", PROJ),
+    (f"git -C {tdet} checkout -f -B side HEAD", PROJ),
+    # hidden GIT_ variables, a cd or git that is not literal, submodules
+    (f"Y=DIR; export GIT_$Y={dirty}/.git; git -C {tcopy} reset --hard", PROJ),
+    (f"export $'\\x47IT_WORK_TREE'={dirty}; git reset --hard", tcopy),
+    (f"cd {tcopy} && git status && builtin cd {dirty} && git reset --hard", PROJ),
+    (f"cd {tcopy} && git status && command cd {dirty} && git reset --hard", PROJ),
+    (f"c=c; ${{c}}d {dirty}; git reset --hard", tcopy),
+    (f"git() {{ command git -C {dirty} \"$@\"; }}; git reset --hard", tcopy),
+    (f"function git {{ command git -C {dirty} \"$@\"; }}; git reset --hard", tcopy),
+    (f"git -C {tcopy} reset --hard --recurse-submodules", PROJ),
+    # git run in another directory by a wrapper, while the call's cwd is a temp repo
+    (f"sudo -D {dirty} git reset --hard", tcopy),
+    (f"sudo --chdir={dirty} git reset --hard", tcopy),
+    (f"find {dirty} -maxdepth 1 -name .git -execdir git reset --hard \\;", tcopy),
+    # the hook's own cd tracking is not trusted for the temp exemption (each runs git in the dirty repo)
+    (f"cd {tcopy}; cd -; git reset --hard", dirty),
+    (f"cd /tmp/nope-dg; git reset --hard", dirty),
+    (f"cd {tcopy}; git reset --hard", dirty),
+    (f"(cd {tcopy} && true); git reset --hard", dirty),
+    (f"cd {tcopy}; pushd {dirty}; git reset --hard", PROJ),
+    (f"true || cd {tcopy} && git reset --hard", dirty),
+    (f"! cd /tmp/nope-dg && git reset --hard", dirty),
+    (f"git -C {dirty} -C . reset --hard", tcopy),
+    (f"git -c core.worktree={dirty} -C {tcopy} reset --hard", PROJ),
+    (f"git --config-env=core.worktree=W -C {tcopy} reset --hard", PROJ),
+    (f"find {dirty} -maxdepth 0 -exec git -C {{}} reset --hard \\;", tcopy),
+    (f"tmp={dirty}; git -C \"$tmp\" reset --hard", PROJ),
+    (f"git -C {ttmp}/link/.. reset --hard", PROJ),
+    (f"ssh box 'cd {tcopy} && git reset --hard'", PROJ),
+    (f"docker run -v {dirty}:{tcopy} img sh -c 'cd {tcopy} && git reset --hard'", PROJ),
     ("git -C \"$REPO\" reset --hard", PROJ),
     ("docker volume rm pgdata", PROJ),
     ("docker volume prune -f", PROJ),
@@ -196,6 +271,17 @@ PASS = [
     ("find /tmp/x -name '*.log' | xargs rm -f", PROJ),
     ("git checkout main", clean),
     ("git checkout HEAD f", clean),
+    # an existing isolated repo in a temp folder: a full copy, or a detached linked worktree of one
+    ("git checkout -- f", tcopy),
+    (f"git -C {tcopy} reset --hard", PROJ),
+    (f"cd {tcopy} && git clean -fdx && git restore .", PROJ),
+    (f"go vet ./... && cd {tcopy} && git checkout -q HEAD -- f && go test ./...", PROJ),
+    (f"git -C {tcopy} reset --hard > /dev/null 2>&1", PROJ),
+    (f"git -C {tdetin} checkout -f -B tmpbranch HEAD", PROJ),
+    ("git reset --hard HEAD~0", tcopy),
+    ("git switch -f -c tmp2 HEAD", tcopy),
+    (f"cd {tdetin} && git reset --hard", PROJ),
+    (f"cd {tcopy} && git checkout -q HEAD -- . && go test ./... 2>&1 | tail -5", PROJ),
     ("git switch main", dirty),
     ("git checkout -b feat2", dirty),
     ("ssh box rm -rf /tmp/x", PROJ),
@@ -221,5 +307,6 @@ for bad in ("nope", "[1, 2]", '{"tool_name": "Bash", "tool_input": ["x"]}', '{"t
         failures += 1
         print("FAIL bad input", bad, r.stdout[:80], r.stderr[-200:])
 shutil.rmtree(tdir)
+shutil.rmtree(ttmp)
 print(f"delete-gate: {len(ASK) + len(PASS) + 4} cases, {failures} failures")
 sys.exit(1 if failures else 0)
