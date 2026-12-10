@@ -68,7 +68,7 @@
           {
             "type": "command",
             "command": "$HOME/.claude/hooks/delete-gate.py",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       },
