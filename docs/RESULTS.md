@@ -21,6 +21,20 @@ Cost: 663M input-equivalent tokens; sessions whose context passed 200k hold 89% 
 Sessions with agents: median 3.6M tokens; solo 0.65M (bigger tasks get agents, so not causal). The task-contract
 text was under 0.1% of tokens; its cost was noise in plain chats (up to 21 copies in one), fixed the same day.
 
+## Role team and a slimmer loop (2026-12-10)
+
+Same two tasks as round 6 (a validator-findings triage = incident, and a two-bug money fix), each arm once, both arms at once, graded blind by `money-reviewer` (opus/medium) with the round-6 briefs and their own probe tests.
+
+| Arms | Incident triage | Money fix | Cost of the first arm |
+|---|---|---|---|
+| Role team (orchestrator, 2–4 workers, critic, decider, reviewers) vs current rules | 9.1 vs 8.6 | 8.0 vs 8.5 | ×2.1–2.4 tokens, ×1.9–2.2 time |
+| Slim Orchestration vs current rules (both with the incident verifier line) | 7.9 vs 8.7 | 7.3 vs 7.5 | ×1.2–1.4 tokens |
+
+- Neither the role team nor the slim loop beat the current rules; every gap is within the ~1-point noise. The rule fixed in advance ("adopt slim only if each task ≥ current − 0.5 and no more tokens") rejected the slim version.
+- The one useful part of the team: its decider re-checked verdicts in the database itself and fixed a wrong call. That became one rule line: an incident with 3+ verdict rows gets one fresh `verifier` pass over the table. Its effect is not shown yet (current rules with it: 8.7, without it the same morning: 8.6).
+- The same current rules scored 9.0, 8.5 and 7.5 on the money fix across three days: day-to-day noise is larger than any rule effect measured here.
+- External evidence agrees: on coding, matched-budget multi-agent setups lose to one agent ([arXiv 2512.08296](https://arxiv.org/abs/2512.08296)); debate gains are mostly majority voting ([arXiv 2508.17536](https://arxiv.org/abs/2508.17536)); a critic helps only when it checks with tools.
+
 ## What the owner's sessions looked like (first estimate, 2026-10-30)
 
 692 "sessions" classified from truncated prompts by three Sonnet agents with `benchmark/classify_brief.md`. 40 were spot-checked by hand; the rest were not. The re-check above replaces the counts and the rework rate.

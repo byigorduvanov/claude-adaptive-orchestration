@@ -59,7 +59,8 @@ flowchart LR
 
 | Piece | What it does |
 |---|---|
-| [`config/CLAUDE.md`](config/CLAUDE.md) | My global rules: the loop above, model and effort per agent, plan file for big tasks only, proof before "done", Claude owns its skills and memory |
+| [`config/CLAUDE.md`](config/CLAUDE.md) | My global rules, loaded everywhere: language, model and effort per agent, proof before "done", Claude owns its skills and memory |
+| [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | Code rules as `~/work/CLAUDE.md`: the loop above, money review, plan file for big tasks only, Git Sync. The assistant folder excludes it (`claudeMdExcludes`), so personal sessions skip ~11 KB of code rules |
 | [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction; one line otherwise). A folder can carry its own `.claude/task-contract.md`: the trading workspace adds trade ids and exchange ports, the assistant folder has one for documents and payments, so the owner does not have to write them |
 | [`hooks/plan-gate.py`](hooks/plan-gate.py) | Blocks the second worker agent of a session until a plan file exists. One agent, and read-only agents, stay free |
 | [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
@@ -198,7 +199,7 @@ for t in tests/test_*.py; do python3 "$t"; done   # every file ends with 0 failu
 Then:
 
 1. **Hooks** — merge the `hooks` and `permissions` blocks from [`config/settings.example.json`](config/settings.example.json) into `~/.claude/settings.json`, keeping your other settings. `mem-health.py` only makes sense with the claude-mem plugin; drop its `SessionStart` entry otherwise.
-2. **Rules** — take what fits from [`config/CLAUDE.md`](config/CLAUDE.md) into `~/.claude/CLAUDE.md`. It is written for trading code: adjust the money wording to your own expensive mistakes.
+2. **Rules** — take what fits from [`config/CLAUDE.md`](config/CLAUDE.md) into `~/.claude/CLAUDE.md` and from [`config/work-CLAUDE.md`](config/work-CLAUDE.md) into a `CLAUDE.md` above your code folders. It is written for trading code: adjust the money wording to your own expensive mistakes.
 3. **Tune** — replace the failure classes with your own incidents.
 
 New sessions pick up `CLAUDE.md` automatically.
