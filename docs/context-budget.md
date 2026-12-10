@@ -111,3 +111,36 @@ Finding: the personal skills are now ~5.8k chars of the listing; the other ~12k 
 plugin skills (`claude-mem:*`, `anthropic-skills:*`), which `skillOverrides` cannot touch, so
 further cuts need disabling a plugin. Skills holding a safety rule (force-push confirmation,
 "never copy credentials") stay on disk as `off`, never archived.
+
+## Fourth measurement: is another pass worth it? (2026-12-10)
+
+Probe in the personal-assistant folder, CLI 2.1.335: **60,500 tokens** on the first request
+(2.85 chars/token).
+
+| Part | ~tokens | chars |
+|---|---|---|
+| tool schemas (21 loaded) | 16.0k | 45,641 |
+| system prompt | 11.1k | 31,575 |
+| skill listing (112 entries, 20 name-only) | 9.1k | 25,933 |
+| global `CLAUDE.md` | 7.7k | 21,854 |
+| project `CLAUDE.md` | 5.6k | 16,024 |
+| deferred tool names | 2.4k | 6,728 |
+| agent types | 2.2k | 6,230 |
+| MCP instructions | 2.0k | 5,708 |
+| memory index, claude-mem block, hook, environment, other | 4.4k | 12,999 |
+
+Where the growth since 46k came from: the global `CLAUDE.md` went 8.8k → 21.9k chars
+(2026-11-12 → 2026-12-10), the skill listing 21.7k → 25.9k chars, and this folder's project
+file is 16k chars.
+
+What the baseline costs: over the last 7 days of main-session transcripts (223 sessions,
+16,657 requests; weights input 1, cache write 1.25, cache read 0.1, output 5) the startup
+block re-read on every request is about **21%** of the weighted total. So 10k tokens off the
+baseline is roughly 3.5% of weekly use.
+
+Decided: no trimming pass now. About half of the baseline (system prompt, app tools, deferred
+names) is fixed by the app. The cheap cuts left are small: project-relevant skill filtering
+is ~1.4k tokens (17 of 30 domain skills are already name-only), plugin skills (~4k tokens)
+cannot be overridden. The only large lever is rewriting the global rules file, which trades
+~1% of weekly use for the risk of dropping a rule that came from an incident. Watch the
+rules file size in the weekly run instead: it has more than doubled in four weeks.
