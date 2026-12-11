@@ -144,3 +144,10 @@ is ~1.4k tokens (17 of 30 domain skills are already name-only), plugin skills (~
 cannot be overridden. The only large lever is rewriting the global rules file, which trades
 ~1% of weekly use for the risk of dropping a rule that came from an incident. Watch the
 rules file size in the weekly run instead: it has more than doubled in four weeks.
+
+Re-measured 2026-12-11 after the global rules file was split (code rules moved to a
+workspace-level file that the personal-assistant folder excludes): **56,623 tokens**
+(−3,877, −6.4%). Global `CLAUDE.md` 21,854 → 12,946 chars (−3.1k tokens), MCP instructions
+5,708 → 1,898 chars (−1.3k), project file +0.8k chars, skill listing unchanged (26.3k chars).
+At the ~21% share above that is about 1.3% of weekly use in this folder. The app-fixed half
+(system prompt, tool schemas) did not move.
