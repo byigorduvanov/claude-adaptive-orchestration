@@ -41,6 +41,24 @@ with open(os.path.join(cfg, "projects", "proj", "other.jsonl"), "w") as f:
     f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l4", "content": "i-0333333333333333c 10.0.0.1"}]}}) + "\n")
     f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l5", "name": "Bash", "input": {"command": "X=$(cat ids.txt); aws ec2 run-instances --image-id ami-1 --key-name own-key; aws ec2 describe-instances --instance-ids $X"}}]}}) + "\n")
     f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l5", "content": "i-0444444444444444d i-0555555555555555e"}]}}) + "\n")
+    # 2026-12-11: `--output text` puts each id after a tab or a newline; json.dumps of that hid every one of them
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l6", "name": "Bash", "input": {"command": "launch(){ aws ec2 run-instances --image-id ami-1 --count $2 --key-name own-key --query 'Instances[].[InstanceId,PrivateIpAddress]' --output text; }; launch a 2"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l6", "content": [{"type": "text", "text": "--- az4\ni-0666666666666666f\t10.0.0.1\ni-0777777777777777a\t10.0.0.2"}]}]}}) + "\n")
+    # review 2026-12-11: ssh in a launch call (a heredoc or stdin can run aws remotely), a describe by a variable read
+    # back from the launch's tee file (tee -a, other files, read before the launch) and a reassigned launch variable:
+    # none proves the printed ids are ours
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l7", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-1 --key-name own-key --query 'Instances[].[InstanceId]' --output text | tee ab-box.txt; scp -q rec:bin ./b; ssh rec 'cat /etc/x | grep -E \"Exec|User\"; ulimit -n'; ID=$(cut -f1 ab-box.txt); aws ec2 describe-instances --instance-ids $ID --output text"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l7", "content": "i-0888888888888888b\n1.2.3.4\trunning"}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l8", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-1 --key-name own-key --output text | tee ab.txt; ssh rec 'aws ec2 describe-instances --output text'"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l8", "content": "i-0999999999999999c\ni-0f0f0f0f0f0f0f0f1"}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l9", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-1 --key-name own-key --output text | tee ab.txt; ID=$(cut -f1 old-boxes.txt); aws ec2 describe-instances --instance-ids $ID --output text"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l9", "content": "i-0aaaaaaaaaaaaaaa9\ni-0f0f0f0f0f0f0f0f2"}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l10", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-1 --key-name own-key --output text | tee -a boxes.txt; ID=$(cat boxes.txt); aws ec2 describe-instances --instance-ids $ID --output text"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l10", "content": "i-0f0f0f0f0f0f0f0f3"}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l11", "name": "Bash", "input": {"command": "ID=$(aws ec2 run-instances --image-id ami-1 --key-name own-key --query 'Instances[0].InstanceId' --output text); ID=$(cat old.txt); aws ec2 describe-instances --instance-ids $ID --output text"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l11", "content": "i-0f0f0f0f0f0f0f0f4"}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "l12", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-1 --key-name own-key --output text; ssh rec <<'EOF'\naws ec2 describe-instances --output text\nEOF"}}]}}) + "\n")
+    f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "l12", "content": "i-0f0f0f0f0f0f0f0f5"}]}}) + "\n")
 with open(transcript, "w") as f:
     f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "aws ec2 run-instances --image-id ami-0123456789 --key-name probe-key --tag-specifications 'ResourceType=instance,Tags=[{Key=env,Value=staging},{Key=Run,Value=probe-1207}]'"}}]}}) + "\n")
     f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": '{"Instances": [{"InstanceId": "i-0aaaaaaaaaaaaaaa1"}]}'}]}}) + "\n")
@@ -127,8 +145,26 @@ ASK = [  # (command, cwd)
     ("bash -c 'aws ec2 terminate-instances --instance-ids i-0123456789abcdef0'", PROJ),
     ("ssh box 'aws ec2 terminate-instances --instance-ids i-0123456789abcdef0'", PROJ),
     ("sudo aws ec2 terminate-instances --instance-ids i-0bbbbbbbbbbbbbbb2", PROJ),
+    # 2026-12-11: ssh that runs aws or a variable from another file makes a launch call's ids unproven
+    ("aws ec2 terminate-instances --instance-ids i-0f0f0f0f0f0f0f0f1", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0f0f0f0f0f0f0f0f2", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0888888888888888b", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0f0f0f0f0f0f0f0f3", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0f0f0f0f0f0f0f0f4", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0f0f0f0f0f0f0f0f5", PROJ),
+    # a terminate piped into a shell or behind an alias is run, not just mentioned
+    ("echo 'aws ec2 terminate-instances --instance-ids i-0ddddddddddddddd4' | sh", PROJ),
+    ("shopt -s expand_aliases; alias t='aws ec2 terminate-instances --instance-ids i-0ddddddddddddddd4'; t", PROJ),
+    # only terminate commands count, but every terminate does; one hidden in a string makes every id count
+    ("aws ec2 terminate-instances --instance-ids i-0666666666666666f; aws ec2 terminate-instances --instance-ids i-0ddddddddddddddd4", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0666666666666666f; ssh box 'aws ec2 terminate-instances --instance-ids i-0ddddddddddddddd4'", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0666666666666666f; bash -c 'aws ec2 describe-instances --instance-ids i-0ddddddddddddddd4; aws ec2 terminate-instances --instance-ids i-0777777777777777a'", PROJ),
+    ("aws ec2 terminate-instances --instance-ids i-0666666666666666f \"i-0ddddddddddddddd4\"", PROJ),
 ]
 PASS = [
+    # 2026-12-11: our own launches printed as `--output text`, and a describe of a box that stays next to the teardown
+    ("aws ec2 terminate-instances --instance-ids i-0666666666666666f i-0777777777777777a", PROJ),
+    ("export AWS_PROFILE=staging AWS_REGION=ap-northeast-1; aws ec2 terminate-instances --instance-ids i-0666666666666666f i-0777777777777777a --query 'TerminatingInstances[].[InstanceId,CurrentState.Name]' --output text; ssh rec 'systemctl --user is-active x; rm -f /tmp/p.py'; sleep 20; aws ec2 describe-instances --instance-ids i-0666666666666666f --output text; aws ec2 describe-instances --instance-ids i-0ddddddddddddddd4 --output text; cd /tmp && git worktree list", PROJ),
     ("rm -rf /tmp/x", PROJ),
     ("rm -rf /tmp/x /private/tmp/y", PROJ),
     ("rm -rf \"$TMPDIR/probe\"", PROJ),

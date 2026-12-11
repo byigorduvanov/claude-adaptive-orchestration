@@ -7,8 +7,9 @@ only asked about scratch copies and test folders). Kept: the 2026-11-17 failure,
 someone else's box. Old version: ~/.claude/archive/2026-12-10/.claude/hooks/delete-gate.py.
 
 When a Bash command mentions `terminate-instances`:
-- every instance id written anywhere in the command (quotes stripped, so `i-0a""bc` counts) must be one of ours,
-  and there must be at least one;
+- every instance id in the `terminate-instances` commands (quotes stripped, so `i-0a""bc` counts) must be one of
+  ours, and there must be at least one; ids in other commands of the call (a `describe-instances` of a box that stays)
+  do not count, unless a `terminate-instances` hides in a string or heredoc: then every id in the call counts;
 - ids the hook cannot see ask: `$` (variables, `$(…)`), backticks, `xargs`/`parallel`, `<` input, `file://`,
   `--cli-input-*`;
 - "ours" = an id printed by a real `aws … ec2 run-instances` command (parsed with the force-push hook's shell scanner,
@@ -32,7 +33,7 @@ HOME = os.path.expanduser("~")
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 PROJECTS = os.path.join(CONFIG_DIR, "projects")
 LAUNCH_CACHE = os.path.join(CONFIG_DIR, "cache", "delete-gate-launches.json")
-CACHE_VERSION = 2
+CACHE_VERSION = 4  # 4: ids read from the result text itself (2 read json.dumps, where `\ti-…` hid every tab/line-led id)
 SCAN_BUDGET_S = 15
 INSTANCE_ID = re.compile(r"(?<![A-Za-z0-9-])i-[0-9a-f]{8,17}(?![A-Za-z0-9])", re.I)
 # aws calls allowed next to a launch: they print no instance ids of other boxes
@@ -71,8 +72,8 @@ def real_launch(cmd, fpg):
     launch, keys, describes = False, set(), []
     for w in cmds:
         k = 0
-        while k < len(w) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[k], re.S):
-            k += 1  # `AWS_PROFILE=x aws …`
+        while k < len(w) and (w[k] == "{" or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[k], re.S)):
+            k += 1  # `AWS_PROFILE=x aws …`, `f(){ aws …; }`
         if any(fpg.base(x) in fpg.STRING_RUNNERS for x in w):
             return False  # `bash -c '…'`, `ssh box '…'`, `eval`: what runs inside is not seen
         if not any(fpg.base(x) == "aws" for x in w[k:]):
@@ -122,8 +123,24 @@ def launched_var_only(args, cmd):
         vals.append(args[i])
         i += 1
     names = [re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", v) for v in vals]
+    # the variable is set once in the call, and that once is the launch (`ID=$(aws … run-instances …); ID=$(cat old)`
+    # would describe other boxes: review 2026-12-11)
     return bool(names) and all(
-        m and re.search(r"(?<![\w])" + m.group(1) + r"=\$\(\s*aws\b[^()]*\brun-instances\b", cmd) for m in names)
+        m and len(re.findall(r"(?<![\w])" + m.group(1) + r"=", cmd)) == 1
+        and re.search(r"(?<![\w])" + m.group(1) + r"=\$\(\s*aws\b[^()]*\brun-instances\b", cmd) for m in names)
+
+
+def strings(obj):
+    """Every string inside a tool result. Read raw, not through json.dumps: there `\t`/`\n` before an id become
+    `\\ti-…`, the letter before `i-` fails the id pattern, and every id of `--output text` was missed (2026-12-11)."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, list):
+        for x in obj:
+            yield from strings(x)
+    elif isinstance(obj, dict):
+        for x in obj.values():
+            yield from strings(x)
 
 
 def launches_in(path, fpg, deadline):
@@ -152,7 +169,8 @@ def launches_in(path, fpg, deadline):
                     if real_launch(cmd, fpg):
                         launch_calls.add(c.get("id"))
                 elif c.get("type") == "tool_result" and c.get("tool_use_id") in launch_calls:
-                    ids.update(x.lower() for x in INSTANCE_ID.findall(json.dumps(c.get("content"))))
+                    for text in strings(c.get("content")):
+                        ids.update(x.lower() for x in INSTANCE_ID.findall(text))
     return ids
 
 
@@ -212,6 +230,9 @@ def is_teardown(cmd, fpg):
         cmds, bodies = fpg.Scanner(cmd).run()
     except (ValueError, RecursionError):
         return True
+    if any("terminate-instances" in x for w in cmds for x in w) and any(
+            fpg.base(x) in fpg.STDIN_SHELLS | {"alias", "function"} for w in cmds for x in w):
+        return True  # `echo '… terminate-instances …' | sh`, `alias t='aws ec2 terminate-instances …'; t`
     for w in cmds:
         if "terminate-instances" in w:
             return True
@@ -220,6 +241,25 @@ def is_teardown(cmd, fpg):
             return True
     shells = any(fpg.base(x) in fpg.HEREDOC_SHELLS | fpg.STDIN_SHELLS for w in cmds for x in w)
     return shells and any("terminate-instances" in b for b in bodies)
+
+
+def terminated_ids(joined, plain, fpg):
+    """Ids the teardown will terminate. When every `terminate-instances` is a plain word of a command the scanner sees,
+    only the ids in those commands count: a `describe-instances --instance-ids <recorder>` next to it terminates
+    nothing (2026-12-11: a check that the recorder is still running made the teardown of our own boxes ask). When one
+    sits inside a string or heredoc (`bash -c '…'`, `ssh box '…'`), every id in the whole command counts."""
+    everything = {x.lower() for x in INSTANCE_ID.findall(plain)}
+    try:
+        cmds, _bodies = fpg.Scanner(joined).run()
+    except (ValueError, RecursionError):
+        return everything
+    seen, ids = 0, set()
+    for w in cmds:
+        if "terminate-instances" in w:
+            seen += w.count("terminate-instances")
+            for x in w:
+                ids.update(i.lower() for i in INSTANCE_ID.findall(re.sub(r"[\\'\"]", "", x)))
+    return ids if seen and seen == plain.count("terminate-instances") else everything
 
 
 def decide(data):
@@ -241,7 +281,7 @@ def decide(data):
             return None
         if HIDDEN.search(SAFE_VAR_OPT.sub("", plain)):
             return ask("`terminate-instances` with ids the hook cannot read (a variable, `$(…)`, xargs, a file)")
-        ids = {x.lower() for x in INSTANCE_ID.findall(plain)}
+        ids = terminated_ids(joined, plain, fpg)
         if not ids:
             return ask("`terminate-instances` without a literal instance id")
         transcript = data.get("transcript_path") if isinstance(data.get("transcript_path"), str) else None
