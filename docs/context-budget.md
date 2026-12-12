@@ -32,6 +32,11 @@ In `~/.claude/settings.json`:
 }
 ```
 
+- 2026-12-12: `CLAUDE_CODE_DISABLE_ARTIFACT` removed again at the owner's request (he wanted
+  to publish pages as artifacts). Checked with a headless `claude -p --output-format
+  stream-json` init line: without the variable the tools list has `Artifact`,
+  `ArtifactComments`, `ArtifactData`; with `=1` it has none. The ~17k tokens per request
+  are back. The variable is read at session start, so only new sessions get the tool.
 - A bare tool name in `permissions.deny` removes the tool from context.
 - `skillOverrides` does not apply to plugin skills (`plugin:skill` keys do nothing);
   the only lever there is disabling the plugin.
