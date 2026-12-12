@@ -1,0 +1,11 @@
+# Protected servers: never terminate, never tear down. Everything NOT listed here may be deleted without asking.
+# Copy to ~/.claude/protected-servers.txt. A line changes only when the owner says so.
+# hooks/delete-gate.py refuses `aws ec2 terminate-instances` of every `i-…` id in this file (comments included).
+# Format: id or address, then free text.
+
+# prod
+i-0123456789abcdef0  trading-prod          ap-northeast-1
+# staging
+i-0fedcba9876543210  trading-staging       ap-northeast-1
+# outside AWS (not seen by the hook; listed so sessions know)
+203.0.113.10         stats-db              Postgres, Redis
