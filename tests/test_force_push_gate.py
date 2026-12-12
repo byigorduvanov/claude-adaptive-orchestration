@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""force-push-gate.py: real force-pushes ask; multi-line commands with unrelated -f / + tokens do not."""
+"""force-push-gate.py: a force-push without a lease is denied (never an owner ask); a lease push passes; multi-line commands with unrelated -f / + tokens do not."""
 import json
 import os
 import subprocess
@@ -9,8 +9,17 @@ HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "
 ASK = [
     "git push -f",
     "git push --force origin main",
-    "git push origin main --force-with-lease",
-    "git push --force-if-includes origin x",
+    # 2026-12-12: a lease does not save a push that also forces without one
+    "git push --force --force-with-lease origin main",
+    "git push --force-with-lease origin +main",
+    "git push -f --force-with-lease=main:abc origin main",
+    "git push --mirror --force-with-lease backup",
+    "bash -c 'git push --force-with-lease origin main && git push -f backup main'",
+    # review 2026-12-12: the git-push binary, a force after a push option
+    "git-push -f origin main",
+    "/usr/lib/git-core/git-push -f origin main",
+    "git push --force-with-lease origin main; git-push -f",
+    "git push -o ci.skip -f origin main",
     "git -C ~/work/repo push -f origin main",
     "git -c user.name=x push origin +main",
     "git push origin +refs/heads/a:refs/heads/b",
@@ -51,8 +60,6 @@ ASK = [
     "sh -s <<EOF\ngit push -f origin main\nEOF",
     "cat <<EOF | sh\ngit push -f\nEOF",
     "git push --mir backup",
-    "git push --force-w origin main",
-    "git push --force-i origin main",
     "echo `git push -f`",
     "A=`git push -f`",
     "bash -c $'git push -f'",
@@ -83,9 +90,6 @@ PASS = [
 # heredocs fed to ssh/bash are scripts. The first PASS case is the exact command the owner saw ask:
 # "завжди таке дозволяти не питати мене".
 ASK += [
-    'git push --force-with-lease origin main',
-    'git push --force-with-lease=main:abc origin main',
-    'git push --force-if-includes origin main',
     'git push -uf origin main',
     'git push origin +main',
     'git -C /tmp/x push -f origin HEAD:main',
@@ -187,14 +191,31 @@ ASK += [
     "find . -exec grep -l 'git push -f' {} +",
 ]
 PASS += [
+    # owner 2026-12-12: force-push needs no yes; a lease push goes through silently
+    "git push origin main --force-with-lease",
+    "git push --force-if-includes origin x",
+    "git push --force-with-lease origin main",
+    "git push --force-with-lease=main:abc origin main",
+    "git push --force-with-lease=main:90a2da4aba5c9910c988daa6c72ff03552f9c0ca origin main",
+    "git push --force-if-includes origin main",
+    "git push --force-with-lease --force-if-includes origin feat",
+    "git push --force-w origin feat",
+    "git push --force-w origin main",
+    "git push --force-i origin main",
+    "git -C ~/work/repo push --force-with-lease=staging:abc origin staging",
+    "bash -c 'git push --force-with-lease origin main'",
+    "git push -o -f origin main",
+    "git push -ofoo origin main",
+    "git push --push-option -f origin main",
+    "eval eval eval eval eval git push --force-with-lease origin main 'x",
     "echo 'done' | tee /tmp/log",
     "echo 'git push -f is forbidden' > notes.txt",
 ]
 failures = 0
 for cmd, want in [(c, True) for c in ASK] + [(c, False) for c in PASS]:
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}), capture_output=True, text=True)
-    got = '"ask"' in r.stdout
-    if r.returncode != 0 or got != want:
+    got = '"deny"' in r.stdout
+    if r.returncode != 0 or got != want or '"ask"' in r.stdout:
         failures += 1
         print("FAIL", "ask" if want else "pass", repr(cmd), "->", r.stdout[:80])
 for bad in ("nope", "[1, 2]", '{"tool_name": "Bash", "tool_input": ["x"]}'):

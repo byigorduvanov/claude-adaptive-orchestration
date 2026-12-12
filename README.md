@@ -65,7 +65,7 @@ flowchart LR
 | [`hooks/plan-gate.py`](hooks/plan-gate.py) | Blocks the second worker agent of a session until a plan file exists. One agent, and read-only agents, stay free |
 | [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
 | [`hooks/reply-language.py`](hooks/reply-language.py) | Stop hook: when the owner wrote in Ukrainian and the closing text is English prose, asks once for the closing text in Ukrainian |
-| [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Asks only for a real force-push (`-f`, `--force*`, `--mirror`, `+refspec`), parsed per simple command, so `tail -f` in a multi-line command no longer stops a session |
+| [`hooks/force-push-gate.py`](hooks/force-push-gate.py) | Refuses a force-push without a lease (`-f`, `--force`, `--mirror`, `+refspec`) with a reason telling the session to fetch and push with `--force-with-lease=<branch>:<sha>`; a lease push passes silently and the owner is never prompted. Parsed per simple command, so `tail -f` in a multi-line command does not trip it |
 | [`hooks/delete-gate.py`](hooks/delete-gate.py) | Refuses `aws ec2 terminate-instances` of a server on the protected list `~/.claude/protected-servers.txt` (example: [`config/protected-servers.example.txt`](config/protected-servers.example.txt)); any other server is terminated without asking. Ids the hook cannot read (`$`, `$(…)`, xargs, `file://`) and a missing list are refused too. It answers the session with `deny` and a reason, never an owner prompt. Only ids inside the terminate commands count. Files, git and Docker are not its business. |
 | [`hooks/mem-health.py`](hooks/mem-health.py) | At session start, one line when the memory plugin's observer has lost its login; silent when healthy |
 | [`hooks/resource-ledger.py`](hooks/resource-ledger.py) | Records what Claude starts on the machine (Docker VM, compose, containers, background shells, tunnels) with stop and restore commands; reminds once at turn end, reports stale ones at session start |
@@ -128,7 +128,7 @@ One run per task and arm. Every table, the grading briefs, the rework recheck of
 │   ├── task-contract.py            # UserPromptSubmit: adds the task contract
 │   ├── plan-gate.py                # PreToolUse(Agent): no second worker agent without a plan file
 │   ├── ask-gate.py                 # PreToolUse(AskUserQuestion): no mid-task question with a Recommended option
-│   ├── force-push-gate.py          # PreToolUse(Bash): ask only for a real force-push
+│   ├── force-push-gate.py          # PreToolUse(Bash): refuse a force-push without a lease
 │   ├── delete-gate.py              # PreToolUse(Bash): refuse terminating a server on the protected list
 │   ├── reply-language.py           # Stop: closing text in the owner's language
 │   ├── mem-health.py               # SessionStart: one line when the memory observer lost its login

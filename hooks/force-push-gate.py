@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""PreToolUse on Bash: a real force-push asks the owner; nothing else does.
+"""PreToolUse on Bash: a force-push without a lease is refused (deny to the session); nothing else is stopped.
+
+Owner 2026-12-12: «ти можеш і без мого так робити форсе пуш» — force-push needs no owner yes. A push with
+`--force-with-lease` (any abbreviation, with or without `--force-if-includes`) goes through silently. A push that forces
+with no lease (`-f`, `--force`, a bundle with `f`, a `+refspec`, `--mirror`) gets `deny` with a reason telling the session
+to fetch and push with `--force-with-lease=<branch>:<fetched sha>`: other people push to the team repos, and the lease
+is what keeps their commits. The hook never prompts the owner. Old ask version:
+~/.claude/archive/2026-12-12/.claude/hooks/force-push-gate.py. Below, "asks" in the history notes now means "is refused".
 
 Replaces the wildcard `Bash(git push * -f*)`-style `ask` rules in settings.json. Those matched the whole command
 string, so in a multi-line command any later `-f`, `--force`, `+` token (`tail -f`, `rm -f`, `date +%s`, a commit
@@ -9,7 +16,7 @@ How it decides:
 - The command is read with shell quoting in mind (`Scanner`). It is cut into simple commands only at operators that
   are outside quotes; `$(…)` and backticks are followed even inside double quotes, because the shell runs them.
 - A simple command asks when any of its words is `git` and that git runs `push` with `-f`, `--force`,
-  `--force-with-lease`, `--force-if-includes`, `--mirror`, a short-flag bundle with `f` (`-uf`), or a `+refspec`.
+  `--mirror`, a short-flag bundle with `f` (`-uf`), or a `+refspec` (a lease alone does not count).
   That covers `timeout 10 git push -f`, `sudo -u x git push -f`, `ssh box git push -f`.
 - A quoted string is DATA unless a program that runs strings comes before it (`bash -c`, `eval`, `ssh`, `su -c`,
   `watch`, `tmux`, `xargs`, …): then the string is checked as a command too. So a prompt for `claude -p`, a commit
@@ -23,7 +30,7 @@ How it decides:
 Written 2026-11-28 by two sessions: the quote-aware scanner from the "Дозволяти без запитання" session, merged with
 the abbreviated-option, `$'…'`, digit-bundle and bad-input handling of the earlier version.
 Verified 2026-11-28: a PreToolUse `ask` is honoured in bypassPermissions mode (headless probe: the call was denied
-for lack of a prompter, the control call ran). A real force-push still needs the owner's yes. Not caught (inherent):
+for lack of a prompter, the control call ran); since 2026-12-12 the answer is `deny`, honoured the same way. Not caught (inherent):
 a flag hidden in a variable (`git push $F`), a git alias defined elsewhere, a string run by a program not in STRING_RUNNERS
 (`python -c`, `perl -e`, `node -e`), a script written to a file and run later. Stricter than needed (accepted): a quoted
 string after ssh/docker/find/xargs is checked as a command even when it is only an argument of the program they run.
@@ -49,9 +56,11 @@ STDIN_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "ssh", "mosh", "at",
 HEREDOC_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "ssh", "mosh", "su", "sudo", "eval", "source", "."}
 # git itself runs a string for these: `submodule foreach '…'`, `rebase --exec '…'`, `bisect run`, `-c alias.x='!…'`.
 GIT_STRING_ARGS = re.compile(r"^(foreach|--exec(=.*)?|-x|run|filter-branch|.*alias\..*)$")
-FORCE_TOKEN = re.compile(r"(?:^|[\s'\"])(?:-f\b|--force|--mir|-[A-Za-z0-9]*f[A-Za-z0-9]*\b|\+[^\s%])")
+FORCE_TOKEN = re.compile(r"(?:^|[\s'\"])(?:-f\b|--force(?!-with-lease|-if-includes|-w|-i)|--mir|-[A-Za-z0-9]*f[A-Za-z0-9]*\b|\+[^\s%])")
 SHELL_CHARS = re.compile(r"[\s;|&()`$]")
-REASON = "Force-push: CLAUDE.md says a force-push needs the owner's yes. Ask the owner; run it only after a yes."
+REASON = ("Force-push without a lease: other people push to these repos and a plain force overwrites their commits. "
+          "Run `git fetch`, check nobody pushed since, then push with `--force-with-lease=<branch>:<sha you fetched>` "
+          "(no `-f`, `--force`, `+refspec` or `--mirror`). No owner yes is needed for a lease push (owner 2026-12-12).")
 
 
 def base(word):
@@ -59,17 +68,25 @@ def base(word):
 
 
 def forcing(args):
+    skip = False
     for a in args:
+        if skip:
+            skip = False
+            continue
         if a == "--":
             continue
+        if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
+            skip = True  # their value is not a flag: `git push -o -f origin main` does not force (review 2026-12-12)
+            continue
+        if a.startswith("-o") and not a.startswith("--"):
+            continue  # `-ofoo` = push option `foo`
         opt = a.split("=", 1)[0]
         if a in ("-f", "--force") or a.startswith("--force="):
             return True
         # git accepts unambiguous prefixes of long options: --mir, --force-w, --force-i (checked with real git 2026-11-28)
         if len(opt) >= 3 and opt.startswith("--m") and "--mirror".startswith(opt):
             return True
-        if opt.startswith("--force-") and any(full.startswith(opt) for full in ("--force-with-lease", "--force-if-includes")):
-            return True
+        # `--force-with-lease`, `--force-if-includes` (and their prefixes) are the safe force: not counted (2026-12-12)
         if re.fullmatch(r"-[A-Za-z0-9]*f[A-Za-z0-9]*", a):
             return True
         if a.startswith("+") and len(a) > 1:
@@ -78,7 +95,9 @@ def forcing(args):
 
 
 def git_push_forces(w):
-    """w[0] is git: True when its subcommand is `push` and the push forces."""
+    """w[0] is git (or the `git-push` binary): True when its subcommand is `push` and the push forces."""
+    if base(w[0]) == "git-push":
+        return forcing(w[1:])
     i = 1
     while i < len(w) and w[i].startswith("-"):
         opt = w[i].split("=", 1)[0]
@@ -272,7 +291,7 @@ def crude(cmd, depth=0):
             if crude(" ".join(w[1:]), depth + 1):
                 return True
             continue
-        if any(base(x) == "git" and git_push_forces(w[j:]) for j, x in enumerate(w)):
+        if any(base(x) in ("git", "git-push") and git_push_forces(w[j:]) for j, x in enumerate(w)):
             return True
     return False
 
@@ -288,7 +307,7 @@ def strings_of(a):
 
 def command_forces(w, depth):
     for j, x in enumerate(w):
-        if base(x) == "git" and git_push_forces(w[j:]):
+        if base(x) in ("git", "git-push") and git_push_forces(w[j:]):
             return True
     for j, x in enumerate(w):
         if base(x) in STRING_RUNNERS or (base(x) == "git" and any(GIT_STRING_ARGS.match(a.split("=", 1)[0]) or ".alias." in a or "alias." in a for a in w[j + 1:])):
@@ -341,7 +360,7 @@ def main():
     inp = data.get("tool_input")
     cmd = str(inp.get("command", "")) if isinstance(inp, dict) else ""
     if check(cmd):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": REASON}}))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": REASON}}))
 
 
 if __name__ == "__main__":
