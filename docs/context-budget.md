@@ -37,6 +37,8 @@ In `~/.claude/settings.json`:
   stream-json` init line: without the variable the tools list has `Artifact`,
   `ArtifactComments`, `ArtifactData`; with `=1` it has none. The ~17k tokens per request
   are back. The variable is read at session start, so only new sessions get the tool.
+  Reverted the same day: the owner never shares pages, and artifacts only publish a page,
+  they do not make the work better. The variable is set again.
 - A bare tool name in `permissions.deny` removes the tool from context.
 - `skillOverrides` does not apply to plugin skills (`plugin:skill` keys do nothing);
   the only lever there is disabling the plugin.
