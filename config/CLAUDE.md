@@ -27,7 +27,7 @@ I don't read, curate or approve skills and memory: you manage them as part of th
 - **Removing = archiving** to `~/.claude/archive/<YYYY-MM-DD>/<same path under ~>`, index line dropped. claude-mem: export first, remove only the records I named (2026-11-2x: "видали цей запис" became 15 observations plus cloud sync). Never archive a safety rule (money paths, deletion, force-push, retired hosts) or the only record of an incident: propose those.
 - Expired and long-unused skills are archived by the weekly `setup-self-improve` run, stale memory by `memory-staleness-audit`: both act, they don't propose, except for a safety rule.
 - Each change: one line in your final summary ("skill X: shortened").
-When I corrected your approach, write the lesson down in that same turn (fix the skill that led you wrong, or a feedback memory); a correction made twice becomes a skill or rule line. Never weaken a safety rule this way (money paths, deletion, force-push, retired hosts): propose it.
+When I corrected your approach, write the lesson down in that same turn (fix the skill that led you wrong, or a feedback memory); a correction made twice becomes a skill or rule line. Any rule or skill change goes into the existing line, section or skill step where that behaviour happens, in the fewest words (preconditions and safety wording stay verbatim); a new item only when none covers it. Never weaken a safety rule this way (money paths, deletion, force-push, retired hosts): propose it.
 
 ## Typo Check
 At the end of every response, list typos found in my latest message under `**Typos:**`. No typos — omit the section.
