@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run critical-reviewer against known incidents, without its memory, on the terminal claude login."""
+"""Run critical-reviewer against known incidents, without its memory, on CLAUDE_CODE_OAUTH_TOKEN when set, else the terminal login."""
 import datetime, json, os, re, shutil, subprocess, sys, tempfile
 
 HOME = os.path.expanduser("~")
@@ -8,7 +8,7 @@ SETTINGS = '{"enabledPlugins":{"claude-mem@thedotmack":false}}'
 
 
 def claude(args, prompt, cwd):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_CODE_", "CLAUDE_EFFORT", "ANTHROPIC_"))}
+    env = {k: v for k, v in os.environ.items() if k == "CLAUDE_CODE_OAUTH_TOKEN" or not k.startswith(("CLAUDE_CODE_", "CLAUDE_EFFORT", "ANTHROPIC_"))}
     r = subprocess.run(["claude", "-p", prompt, "--settings", SETTINGS, "--no-session-persistence", "--output-format", "text", *args],
                        cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode, r.stdout + r.stderr

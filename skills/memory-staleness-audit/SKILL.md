@@ -1,6 +1,6 @@
 ---
 name: memory-staleness-audit
-description: "Audit auto-memory, the personal vault and claude-mem work state for stale facts (old hosts/accounts, relative dates, overdue rechecks, broken links, oversize index) and fix or archive (never delete). Use for \"почисти пам'ять\", \"перевір vault\", \"перевір пам'ять на старе\", the weekly run."
+description: "Audit auto-memory, the personal vault and claude-mem work state for stale facts (old hosts/accounts, relative dates, overdue rechecks, broken links, oversize index) and fix or archive (never delete); weekly sweep of new critical bugs into the reviewer classes, eval cases and the incidents index. Use for \"почисти пам'ять\", \"перевір vault\", \"перевір пам'ять на старе\", the weekly run."
 ---
 
 # Memory staleness audit
@@ -59,6 +59,15 @@ Back up each note before editing it (`cp -p` into a dated directory under the sc
 
 Call claude-mem `work_state_read`. An open item is stale when it has not moved for three weeks and its `blocked_by` names something that will not change by itself (revoked access, a retired box). Set it to `dropped` with a reason and the date; the `task` text must match the existing item exactly, or a new item is created. Leave items that wait on the owner, and list them in the report.
 
+## 3a. Incident and critical-bug sweep
+
+A bug that only sits in a note or a commit is one the `critical-reviewer` cannot recognise next time (a confirmed bug had a note for days but no reviewer class). Each run, for the last 8 days:
+
+1. Candidates: notes changed since then whose name, description or body says CONFIRMED / incident / orphan / loss / left open (`find <memory_dir> -name '*.md' -mtime -8` + grep); plan files with a "CRITICAL BUG" or similar marker; bug-fix records of your memory tool, filtered by the words of your critical domain; `git log --remotes --since=8.days --no-merges -i --grep='review fix\|fix:'` in the repos that hold critical code.
+2. Keep only real bugs on the critical path, proven by a record, log line, probe or a review finding that was fixed. Drop test, build, CI and benchmark fixes.
+3. For each kept one: a class line in `~/.claude/agent-memory/critical-reviewer/MEMORY.md` (merge into an existing class when it fits; back up first), an eval case when the buggy commit is in a repo (skill `reviewer-evals`), and a line in the incidents index under its month. Run each new case once; a FAIL is reported, not hidden.
+4. Report: candidates read, kept, classes added or merged, cases added with PASS/FAIL, index lines added; "none this week" with the candidate count when nothing was kept.
+
 ## 4. Keep the config current
 
 `.memory-lint.json` in the memory directory is what makes the lint useful, and it is the only project-specific part:
@@ -79,4 +88,4 @@ Whenever a host, IP, instance ID, account, key or permission changes — during 
 
 ## 5. Report
 
-Keep it short: the lint summary line before and after, what was fixed (file → what changed), what was baselined and why, work-state items dropped, and what waits on the owner (rechecks due, keys expiring, anything that needed a fact you could not find). Say plainly what was not re-verified.
+Keep it short: the lint summary line before and after, what was fixed (file → what changed), what was baselined and why, work-state items dropped, the incident sweep line (3a step 4), and what waits on the owner (rechecks due, keys expiring, anything that needed a fact you could not find). Say plainly what was not re-verified.
