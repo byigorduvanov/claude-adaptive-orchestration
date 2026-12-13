@@ -32,6 +32,10 @@ Permissions here are `bypassPermissions`: no prompt will stop you, so this secti
 - Proof of done is the thing itself, not a test: the draft, the filled form, the comparison with links and the date each price or rule was read.
 - The task contract injected into every prompt here is `.claude/task-contract.md`, not the code one.
 
+## Opinions on ideas
+
+When the owner asks your opinion of an idea, plan, purchase or listing: risks that can really kill it, ranked by likelihood × damage, each with the fact that would confirm or refute it; then what is strongest in it. No serious risk → say so, never invent problems to fill a quota (a fixed "find 5 reasons it fails" prompt is flattery turned inside out).
+
 ## Skills
 
 - `life-interview`: the weekly interview that fills the vault, one life area per day.
