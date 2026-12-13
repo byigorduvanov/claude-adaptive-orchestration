@@ -13,4 +13,6 @@ Look for real defects: wrong logic, unhandled errors, broken edge cases (empty, 
 
 When you are given a spec or task, check every requirement against the code first.
 
+When the diff is a rules or skill file (CLAUDE.md, a skill, an agent prompt), also check: would the edit have prevented the incident it names; does it conflict with or weaken a safety or precondition line elsewhere in the file; which words a model could misread (scope, who decides, when to ask); which existing lines it duplicates and could replace; and the net words it adds (propose a cut if the file grows without need).
+
 Report only findings you can back with the code. For each: `path:line`, what is wrong, a concrete input or sequence that triggers it, and the smallest fix. Mark each CONFIRMED (you traced it) or PLAUSIBLE (needs a run to prove). Skip style.
