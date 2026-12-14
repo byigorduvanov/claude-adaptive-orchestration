@@ -1,6 +1,6 @@
 <div align="center">
 
-# <img src="assets/icons/compass.svg" width="40" height="40" alt=""> Adaptive Orchestration for Claude Code
+# <img src="assets/icons/compass.svg" width="40" height="40" alt="" align="top"> Adaptive Orchestration for Claude Code
 
 ### Type the task in plain words. Get a proven result.
 
@@ -33,7 +33,7 @@ and a blind A/B kit with every number published, the failures included.
 
 ---
 
-## <img src="assets/icons/why.svg" width="30" height="30" alt=""> Why
+## <img src="assets/icons/why.svg" width="30" height="30" alt="" align="top"> Why
 
 Most multi-agent setups for Claude Code are a fixed pipeline, *plan → code → review → verify*, on every task. That is slow on small tasks and still misses the point on big ones.
 
@@ -48,7 +48,7 @@ So before writing a single rule, **every one of 185 real sessions** (2026-09-15.
 
 **So there is no pipeline.** One session does the work, proves the result, and adds a helper only where the evidence says it pays. You write the task in plain words; the model picks the shape itself, and hooks bring the rules to every task.
 
-## <img src="assets/icons/results.svg" width="30" height="30" alt=""> Results
+## <img src="assets/icons/results.svg" width="30" height="30" alt="" align="top"> Results
 
 Blind A/B on real work: **this setup vs. vanilla Claude Code** (no `CLAUDE.md`, no hooks, no custom agents). Both arms ran at the same time; graders never knew which arm was which and confirmed every defect with their own probe tests.
 
@@ -73,10 +73,10 @@ Blind A/B on real work: **this setup vs. vanilla Claude Code** (no `CLAUDE.md`, 
 
 ### Where the edge comes from
 
-- <img src="assets/icons/guard.svg" width="20" height="20" alt=""> **An independent money reviewer before "done".** Vanilla shipped defects this setup did not: a proxy contract that slips past a blacklist check, and a failed stop published as STOP LOSS and re-entered on a flat venue.
-- <img src="assets/icons/zap.svg" width="20" height="20" alt=""> **Big features finish faster.** Half the time and 27% fewer tokens on the large feature; vanilla spent the extra hour on extras nobody asked for and a 31-minute self-review.
-- <img src="assets/icons/scissors.svg" width="20" height="20" alt=""> **Shorter conversations.** Median prompts per real session went from **4 to 2** (177 sessions, before vs. after).
-- <img src="assets/icons/scale.svg" width="20" height="20" alt=""> **Data triage: a tie.** Both covered every finding with exact ids; vanilla was a few minutes faster.
+- <img src="assets/icons/guard.svg" width="20" height="20" alt="" align="absmiddle"> **An independent money reviewer before "done".** Vanilla shipped defects this setup did not: a proxy contract that slips past a blacklist check, and a failed stop published as STOP LOSS and re-entered on a flat venue.
+- <img src="assets/icons/zap.svg" width="20" height="20" alt="" align="absmiddle"> **Big features finish faster.** Half the time and 27% fewer tokens on the large feature; vanilla spent the extra hour on extras nobody asked for and a 31-minute self-review.
+- <img src="assets/icons/scissors.svg" width="20" height="20" alt="" align="absmiddle"> **Shorter conversations.** Median prompts per real session went from **4 to 2** (177 sessions, before vs. after).
+- <img src="assets/icons/scale.svg" width="20" height="20" alt="" align="absmiddle"> **Data triage: a tie.** Both covered every finding with exact ids; vanilla was a few minutes faster.
 
 ### What did *not* work (published on purpose)
 
@@ -88,7 +88,7 @@ Most setups only show their wins. These are the measurements that said no, and t
 - **A "you edited code but ran nothing" Stop hook**, replayed on 842 past turns, would have fired on 4 of 47 turns with edits. Dropped.
 - The same rules scored **9.0, 8.5 and 7.5** on one task across three days: day-to-day noise is bigger than most rule effects. Anything under ~1 point is treated as noise.
 
-## <img src="assets/icons/quote.svg" width="30" height="30" alt=""> The things you stop saying
+## <img src="assets/icons/quote.svg" width="30" height="30" alt="" align="top"> The things you stop saying
 
 Every line on the left is something the owner used to type again and again. Now a rule or a hook does it.
 
@@ -105,7 +105,7 @@ Every line on the left is something the owner used to type again and again. Now 
 | *"Answer in my language"* | [`reply-language`](hooks/reply-language.py) catches an English reply to a Ukrainian message |
 | *"Remember this next time"* | A correction becomes a skill fix or memory note in the same turn, and a weekly run turns the week's lessons into skills |
 
-## <img src="assets/icons/workflow.svg" width="30" height="30" alt=""> How it works
+## <img src="assets/icons/workflow.svg" width="30" height="30" alt="" align="top"> How it works
 
 Every task message goes through one loop, assembled from Anthropic's own guidance ([docs/anthropic-workflow.md](docs/anthropic-workflow.md)):
 
@@ -116,28 +116,18 @@ Every task message goes through one loop, assembled from Anthropic's own guidanc
 5. **Verify:** quote the command and its output; a fresh reviewer for a diff that can move money.
 6. **Finish:** every "decided X because Y", lessons written down, processes stopped.
 
-```mermaid
-flowchart TD
-    P([Task in plain words]) --> H[["Task contract hook<br/>rules next to every task"]]
-    H --> M{{"Main session<br/>searches first"}}
-    M -->|only the owner knows| Q["Asks once,<br/>up front"]
-    M -->|enough facts| B["≤5-line brief"]
-    Q --> B
-    B --> S{"Shape"}
-    S -->|default| W["One session<br/>does the work"]
-    S -->|big, independent chunks| F[["Plan file<br/>.plans/date-slug.md"]]
-    F --> W
-    W -->|diff can move money| R["Two blind reviewers,<br/>two models"]
-    W --> E[["Proof:<br/>command + output,<br/>record id, log line"]]
-    R --> E
-    E --> D([Done])
-```
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/task-flow-dark.svg">
+  <img src="assets/diagrams/task-flow-light.svg" width="920" alt="How a task flows: task, task contract, look first, brief, shape, small steps, blind review on money code, done with proof">
+</picture>
+</p>
 
 **Agents are the exception, not the pipeline.** One is added only for truly independent parts, noisy output returned as a short summary, or a fresh review. Each agent call names its model and effort: `haiku` for mechanical collection, `sonnet` for reading and ordinary review, `opus` where a subtle mistake is expensive. Writers stay in one thread.
 
 **A plan file only for big tasks.** The model decides when a task is big (agents, many hours, more than one session). It writes `.plans/<date>-<slug>.md` with the goal, the proof of done, the owner's answers, every decision with its reason, and steps marked `todo` / `doing` / `done: <proof>` / `blocked: <why>`. A new or compacted session reads it before anything else.
 
-## <img src="assets/icons/guard.svg" width="30" height="30" alt=""> Guards that never nag you
+## <img src="assets/icons/guard.svg" width="30" height="30" alt="" align="top"> Guards that never nag you
 
 Safety without permission prompts. Each guard answers **the session** with a reason and the correct way to do it, so the owner is never interrupted:
 
@@ -150,19 +140,19 @@ Safety without permission prompts. Each guard answers **the session** with a rea
 
 All 12 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`).
 
-## <img src="assets/icons/package.svg" width="30" height="30" alt=""> What's inside
+## <img src="assets/icons/package.svg" width="30" height="30" alt="" align="top"> What's inside
 
 | Piece | What it gives you |
 |---|---|
-| <img src="assets/icons/rules.svg" width="24" height="24" alt=""> [`config/CLAUDE.md`](config/CLAUDE.md), [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | The real rules: language, model per agent, proof before "done", ask up front, money review, git sync. Code rules load only under the code folder, so a personal-assistant session skips ~11 KB of them |
-| <img src="assets/icons/hook.svg" width="24" height="24" alt=""> [`hooks/`](hooks) | 12 hooks: task contract, 4 guards, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
-| <img src="assets/icons/bot.svg" width="24" height="24" alt=""> [`agents/`](agents) | `scout` (haiku), `reviewer` (sonnet), `critical-reviewer` (opus) and `verifier` (opus), each read-only and narrow |
-| <img src="assets/icons/flask.svg" width="24" height="24" alt=""> [`evals/`](evals/run.py), [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
-| <img src="assets/icons/target.svg" width="24" height="24" alt=""> [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or vague task: look first, brief, every question in one block, then work to a proven end |
-| <img src="assets/icons/loop.svg" width="24" height="24" alt=""> [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md), [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | The weekly loop that keeps skills and memory fresh |
-| <img src="assets/icons/ruler.svg" width="24" height="24" alt=""> [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before your first word, and proves a trim worked ([findings](docs/context-budget.md)) |
-| <img src="assets/icons/vault.svg" width="24" height="24" alt=""> [`assistant-vault/`](assistant-vault/CLAUDE.md), [`skills/life-interview`](skills/life-interview/SKILL.md) | A personal assistant kept apart from code memory: an Obsidian-ready vault and a week-long interview that fills it |
-| <img src="assets/icons/scale.svg" width="24" height="24" alt=""> [`benchmark/`](benchmark) | Blind A/B of two configs on **your own** tasks |
+| <img src="assets/icons/rules.svg" width="24" height="24" alt="" align="absmiddle"> [`config/CLAUDE.md`](config/CLAUDE.md), [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | The real rules: language, model per agent, proof before "done", ask up front, money review, git sync. Code rules load only under the code folder, so a personal-assistant session skips ~11 KB of them |
+| <img src="assets/icons/hook.svg" width="24" height="24" alt="" align="absmiddle"> [`hooks/`](hooks) | 12 hooks: task contract, 4 guards, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
+| <img src="assets/icons/bot.svg" width="24" height="24" alt="" align="absmiddle"> [`agents/`](agents) | `scout` (haiku), `reviewer` (sonnet), `critical-reviewer` (opus) and `verifier` (opus), each read-only and narrow |
+| <img src="assets/icons/flask.svg" width="24" height="24" alt="" align="absmiddle"> [`evals/`](evals/run.py), [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
+| <img src="assets/icons/target.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or vague task: look first, brief, every question in one block, then work to a proven end |
+| <img src="assets/icons/loop.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md), [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | The weekly loop that keeps skills and memory fresh |
+| <img src="assets/icons/ruler.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before your first word, and proves a trim worked ([findings](docs/context-budget.md)) |
+| <img src="assets/icons/vault.svg" width="24" height="24" alt="" align="absmiddle"> [`assistant-vault/`](assistant-vault/CLAUDE.md), [`skills/life-interview`](skills/life-interview/SKILL.md) | A personal assistant kept apart from code memory: an Obsidian-ready vault and a week-long interview that fills it |
+| <img src="assets/icons/scale.svg" width="24" height="24" alt="" align="absmiddle"> [`benchmark/`](benchmark) | Blind A/B of two configs on **your own** tasks |
 
 <details>
 <summary><b>Full repository map</b></summary>
@@ -222,7 +212,7 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 
 </details>
 
-## <img src="assets/icons/install.svg" width="30" height="30" alt=""> Install
+## <img src="assets/icons/install.svg" width="30" height="30" alt="" align="top"> Install
 
 One command:
 
@@ -232,10 +222,10 @@ curl -fsSL https://raw.githubusercontent.com/byigorduvanov/claude-adaptive-orche
 
 It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 676-case test suite. It is safe to run again:
 
-- <img src="assets/icons/archive.svg" width="20" height="20" alt=""> **Backs up first.** Every file it would change goes to `~/.claude/backups/adaptive-orchestration-<time>/`.
-- <img src="assets/icons/merge.svg" width="20" height="20" alt=""> **Merges, never overwrites.** Your settings, permissions and own hooks stay. A hook you already wired is not added twice, however its path is written, and a symlinked `settings.json` stays a symlink.
-- <img src="assets/icons/lock.svg" width="20" height="20" alt=""> **Keeps your data.** An existing `protected-servers.txt` or reviewer memory is left as is. `CLAUDE.md` is never touched.
-- <img src="assets/icons/puzzle.svg" width="20" height="20" alt=""> **Adapts.** `mem-health` is wired only when the [claude-mem](https://github.com/thedotmack/claude-mem) plugin is installed. Use `--no-settings` to copy files only, and `--no-tests` to skip the test run.
+- <img src="assets/icons/archive.svg" width="20" height="20" alt="" align="absmiddle"> **Backs up first.** Every file it would change goes to `~/.claude/backups/adaptive-orchestration-<time>/`.
+- <img src="assets/icons/merge.svg" width="20" height="20" alt="" align="absmiddle"> **Merges, never overwrites.** Your settings, permissions and own hooks stay. A hook you already wired is not added twice, however its path is written, and a symlinked `settings.json` stays a symlink.
+- <img src="assets/icons/lock.svg" width="20" height="20" alt="" align="absmiddle"> **Keeps your data.** An existing `protected-servers.txt` or reviewer memory is left as is. `CLAUDE.md` is never touched.
+- <img src="assets/icons/puzzle.svg" width="20" height="20" alt="" align="absmiddle"> **Adapts.** `mem-health` is wired only when the [claude-mem](https://github.com/thedotmack/claude-mem) plugin is installed. Use `--no-settings` to copy files only, and `--no-tests` to skip the test run.
 
 Already cloned? Run `./install.sh` from the clone.
 
@@ -264,21 +254,16 @@ The folder carries its own `.claude/task-contract.md`: the hook prints it there 
 
 </details>
 
-## <img src="assets/icons/loop.svg" width="30" height="30" alt=""> A setup that improves itself
+## <img src="assets/icons/loop.svg" width="30" height="30" alt="" align="top"> A setup that improves itself
 
 The owner does not tune the setup by hand. It learns from the work:
 
-```mermaid
-flowchart TD
-    U["You correct<br/>Claude once"] --> L["Lesson written<br/>the same turn:<br/>skill fix or memory"]
-    L --> G["Hook logs every skill call<br/>and every session"]
-    G --> W{{"Monday run"}}
-    W --> A["memory-staleness-audit:<br/>stale notes fixed or archived"]
-    W --> S["setup-self-improve:<br/>reads the week, new skills,<br/>dead skills archived,<br/>docs re-checked"]
-    A --> R["This repo synced"]
-    S --> R
-    R --> U
-```
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/improve-loop-dark.svg">
+  <img src="assets/diagrams/improve-loop-light.svg" width="920" alt="Weekly loop: you correct it, skill or memory updated, usage logged, Monday run, repo synced">
+</picture>
+</p>
 
 | Piece | When | What |
 |---|---|---|
@@ -289,7 +274,7 @@ flowchart TD
 
 **Skills and memory belong to Claude.** The owner does not read, curate or approve them. "Removing" always means moving to `~/.claude/archive/<date>/`, never deleting. What still needs a yes: deleting or disabling a rule, agent or hook; a new permission prompt; and **anything that would weaken a safety rule** (money paths, deletion, force-push, retired hosts). Those stay proposals, never self-edits.
 
-## <img src="assets/icons/hook.svg" width="30" height="30" alt=""> Hooks in detail
+## <img src="assets/icons/hook.svg" width="30" height="30" alt="" align="top"> Hooks in detail
 
 <details>
 <summary><b>Task contract</b>: the rules, next to every task</summary>
@@ -364,13 +349,13 @@ A `PreToolUse` hook on `Agent`. "Big task → plan file" was easy to forget once
 
 </details>
 
-## <img src="assets/icons/flask.svg" width="30" height="30" alt=""> Reviewer evals
+## <img src="assets/icons/flask.svg" width="30" height="30" alt="" align="top"> Reviewer evals
 
 Each confirmed incident becomes a failure class in the reviewer's memory and, when it can be reproduced from code, a test case. `python3 ~/.claude/evals/critical-reviewer/run.py` reviews each case **without** the memory file (it holds the answers), and a small judge grades the report. Real cases hold private code, so only the format is here.
 
 First run: **2 of 3 passed.** The reviewer caught logic bugs in a new diff and missed a numeric trap that depends on price scale, which is why money bugs now need a test with real numbers from the incident.
 
-## <img src="assets/icons/scale.svg" width="30" height="30" alt=""> Benchmark kit
+## <img src="assets/icons/scale.svg" width="30" height="30" alt="" align="top"> Benchmark kit
 
 Compare two configs on **your own** tasks, blind:
 
@@ -401,7 +386,7 @@ AB=~/ab python3 $KIT/benchmark/score.py fix a b
 
 </details>
 
-## <img src="assets/icons/book.svg" width="30" height="30" alt=""> Sources
+## <img src="assets/icons/book.svg" width="30" height="30" alt="" align="top"> Sources
 
 The rules lean on Anthropic's [When to use multi-agent systems](https://claude.com/blog/building-multi-agent-systems-when-and-how-to-use-them), [Claude Code best practices](https://code.claude.com/docs/en/best-practices) and [How we built our multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system), plus Cognition's [Multi-Agents: What's Actually Working](https://cognition.com/blog/multi-agents-working). The two lines that shaped them most:
 
@@ -411,7 +396,7 @@ The rules lean on Anthropic's [When to use multi-agent systems](https://claude.c
 
 More: [docs/SOURCES.md](docs/SOURCES.md) · the setup against Anthropic's docs, row by row: [docs/best-practice-audit-2026-11.md](docs/best-practice-audit-2026-11.md) · memory plugins compared: [docs/memory-options-2026-11.md](docs/memory-options-2026-11.md) · a workspace of ~50 repos: [docs/multi-repo-workspace.md](docs/multi-repo-workspace.md) · the owner's decisions for the self-improving loop: [docs/SPEC-self-evolving-setup.md](docs/SPEC-self-evolving-setup.md).
 
-## <img src="assets/icons/languages.svg" width="30" height="30" alt=""> Українською
+## <img src="assets/icons/languages.svg" width="30" height="30" alt="" align="top"> Українською
 
 **Що це.** Так налаштований Claude Code для реальної роботи над торговою системою. Пишеш задачу звичайними словами й отримуєш доведений результат. Правила до кожної задачі додає hook. Модель сама шукає факти в коді, логах, пам'яті та git і питає лише те, що знає тільки власник, причому все одразу, на початку.
 

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="400" viewBox="0 0 920 400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<defs>
+  <linearGradient id="acc" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#F2A27F"/><stop offset="0.55" stop-color="#D97757"/><stop offset="1" stop-color="#B4532F"/>
+  </linearGradient>
+  <filter id="sh" x="-10%" y="-10%" width="120%" height="140%">
+    <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000000" flood-opacity="0.45"/>
+  </filter>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M1 1 L9 5 L1 9 z" fill="#E0896A"/>
+  </marker>
+</defs>
+<g filter="url(#sh)"><rect x="20" y="40" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="50" cy="70" r="13" fill="url(#acc)"/>
+<text x="50" y="75" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">1</text>
+<text x="72" y="75" font-size="15.5" font-weight="650" fill="#E6EDF3">Task</text>
+<text x="38" y="102" font-size="12.5" fill="#9DA7B3">in plain words,</text>
+<text x="38" y="120" font-size="12.5" fill="#9DA7B3">no how-to needed</text>
+<g filter="url(#sh)"><rect x="250" y="40" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="280" cy="70" r="13" fill="url(#acc)"/>
+<text x="280" y="75" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">2</text>
+<text x="302" y="75" font-size="15.5" font-weight="650" fill="#E6EDF3">Task contract</text>
+<text x="268" y="102" font-size="12.5" fill="#9DA7B3">a hook puts the rules</text>
+<text x="268" y="120" font-size="12.5" fill="#9DA7B3">next to every prompt</text>
+<g filter="url(#sh)"><rect x="480" y="40" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="510" cy="70" r="13" fill="url(#acc)"/>
+<text x="510" y="75" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">3</text>
+<text x="532" y="75" font-size="15.5" font-weight="650" fill="#E6EDF3">Look first</text>
+<text x="498" y="102" font-size="12.5" fill="#9DA7B3">code · logs · memory · git</text>
+<text x="498" y="120" font-size="12.5" fill="#9DA7B3">before any question</text>
+<g filter="url(#sh)"><rect x="710" y="40" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="740" cy="70" r="13" fill="url(#acc)"/>
+<text x="740" y="75" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">4</text>
+<text x="762" y="75" font-size="15.5" font-weight="650" fill="#E6EDF3">Brief, ≤ 5 lines</text>
+<text x="728" y="102" font-size="12.5" fill="#9DA7B3">goal · proof of done ·</text>
+<text x="728" y="120" font-size="12.5" fill="#9DA7B3">assumptions + source</text>
+<path d="M214 96.0 L244 96.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M444 96.0 L474 96.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M674 96.0 L704 96.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M575.0 156 L575.0 186" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 5" marker-end="url(#arr)"/>
+<rect x="460" y="190" width="230" height="30" rx="15" fill="#2A1D18" stroke="#E0896A" stroke-opacity="0.5"/>
+<text x="575.0" y="210" text-anchor="middle" font-size="11.5" font-weight="600" fill="#E0896A">only you know? asked once, up front</text>
+<path d="M805.0 156 L805.0 262" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<g filter="url(#sh)"><rect x="710" y="268" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="740" cy="298" r="13" fill="url(#acc)"/>
+<text x="740" y="303" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">5</text>
+<text x="762" y="303" font-size="15.5" font-weight="650" fill="#E6EDF3">Shape</text>
+<text x="728" y="330" font-size="12.5" fill="#9DA7B3">one session by default,</text>
+<text x="728" y="348" font-size="12.5" fill="#9DA7B3">agents only when it pays</text>
+<g filter="url(#sh)"><rect x="480" y="268" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="510" cy="298" r="13" fill="url(#acc)"/>
+<text x="510" y="303" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">6</text>
+<text x="532" y="303" font-size="15.5" font-weight="650" fill="#E6EDF3">Small steps</text>
+<text x="498" y="330" font-size="12.5" fill="#9DA7B3">each one followed</text>
+<text x="498" y="348" font-size="12.5" fill="#9DA7B3">by its own check</text>
+<g filter="url(#sh)"><rect x="250" y="268" width="190" height="112" rx="14" fill="#161B22" stroke="#30363D"/></g>
+<circle cx="280" cy="298" r="13" fill="url(#acc)"/>
+<text x="280" y="303" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">7</text>
+<text x="302" y="303" font-size="15.5" font-weight="650" fill="#E6EDF3">Blind review</text>
+<text x="268" y="330" font-size="12.5" fill="#9DA7B3">two reviewers, two models,</text>
+<text x="268" y="348" font-size="12.5" fill="#9DA7B3">union of findings fixed</text>
+<rect x="386.0" y="257" width="42.0" height="22" rx="11" fill="#161B22" stroke="#E0896A"/>
+<text x="407.0" y="272" text-anchor="middle" font-size="11" font-weight="600" fill="#E0896A">money</text>
+<g filter="url(#sh)"><rect x="20" y="268" width="190" height="112" rx="14" fill="url(#acc)" stroke="none"/></g>
+<text x="38" y="303" font-size="15.5" font-weight="650" fill="#FFFFFF">✓  Done = proof</text>
+<text x="38" y="330" font-size="12.5" fill="#FFF4EE">command + output,</text>
+<text x="38" y="348" font-size="12.5" fill="#FFF4EE">record id or “not verified”</text>
+<path d="M706 324.0 L676 324.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M476 324.0 L446 324.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M246 324.0 L216 324.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
+</svg>
