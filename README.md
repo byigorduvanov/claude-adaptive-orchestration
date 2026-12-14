@@ -152,17 +152,17 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 
 ## <img src="assets/icons/package.svg" width="30" height="30" alt=""> What's inside
 
-| | Piece | What it gives you |
-|---|---|---|
-| <img src="assets/icons/rules.svg" width="24" height="24" alt=""> | [`config/CLAUDE.md`](config/CLAUDE.md), [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | The real rules: language, model per agent, proof before "done", ask up front, money review, git sync. Code rules load only under the code folder, so a personal-assistant session skips ~11 KB of them |
-| <img src="assets/icons/hook.svg" width="24" height="24" alt=""> | [`hooks/`](hooks) | 12 hooks: task contract, 4 guards, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
-| <img src="assets/icons/bot.svg" width="24" height="24" alt=""> | [`agents/`](agents) | `scout` (haiku), `reviewer` (sonnet), `critical-reviewer` (opus) and `verifier` (opus), each read-only and narrow |
-| <img src="assets/icons/flask.svg" width="24" height="24" alt=""> | [`evals/`](evals/run.py), [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
-| <img src="assets/icons/target.svg" width="24" height="24" alt=""> | [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or vague task: look first, brief, every question in one block, then work to a proven end |
-| <img src="assets/icons/loop.svg" width="24" height="24" alt=""> | [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md), [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | The weekly loop that keeps skills and memory fresh |
-| <img src="assets/icons/ruler.svg" width="24" height="24" alt=""> | [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before your first word, and proves a trim worked ([findings](docs/context-budget.md)) |
-| <img src="assets/icons/vault.svg" width="24" height="24" alt=""> | [`assistant-vault/`](assistant-vault/CLAUDE.md), [`skills/life-interview`](skills/life-interview/SKILL.md) | A personal assistant kept apart from code memory: an Obsidian-ready vault and a week-long interview that fills it |
-| <img src="assets/icons/scale.svg" width="24" height="24" alt=""> | [`benchmark/`](benchmark) | Blind A/B of two configs on **your own** tasks |
+| Piece | What it gives you |
+|---|---|
+| <img src="assets/icons/rules.svg" width="24" height="24" alt=""> [`config/CLAUDE.md`](config/CLAUDE.md), [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | The real rules: language, model per agent, proof before "done", ask up front, money review, git sync. Code rules load only under the code folder, so a personal-assistant session skips ~11 KB of them |
+| <img src="assets/icons/hook.svg" width="24" height="24" alt=""> [`hooks/`](hooks) | 12 hooks: task contract, 4 guards, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
+| <img src="assets/icons/bot.svg" width="24" height="24" alt=""> [`agents/`](agents) | `scout` (haiku), `reviewer` (sonnet), `critical-reviewer` (opus) and `verifier` (opus), each read-only and narrow |
+| <img src="assets/icons/flask.svg" width="24" height="24" alt=""> [`evals/`](evals/run.py), [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
+| <img src="assets/icons/target.svg" width="24" height="24" alt=""> [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or vague task: look first, brief, every question in one block, then work to a proven end |
+| <img src="assets/icons/loop.svg" width="24" height="24" alt=""> [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md), [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | The weekly loop that keeps skills and memory fresh |
+| <img src="assets/icons/ruler.svg" width="24" height="24" alt=""> [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before your first word, and proves a trim worked ([findings](docs/context-budget.md)) |
+| <img src="assets/icons/vault.svg" width="24" height="24" alt=""> [`assistant-vault/`](assistant-vault/CLAUDE.md), [`skills/life-interview`](skills/life-interview/SKILL.md) | A personal assistant kept apart from code memory: an Obsidian-ready vault and a week-long interview that fills it |
+| <img src="assets/icons/scale.svg" width="24" height="24" alt=""> [`benchmark/`](benchmark) | Blind A/B of two configs on **your own** tasks |
 
 <details>
 <summary><b>Full repository map</b></summary>
