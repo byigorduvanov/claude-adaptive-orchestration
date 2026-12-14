@@ -107,7 +107,7 @@ def improve_loop(c):
     b.append(card(c, xs[0], y, cw, ch, 1, "You correct it", ["the lesson is written", "in that same turn"]))
     b.append(card(c, xs[1], y, cw, ch, 2, "Skill or memory", ["the skill that misled is", "fixed, or a note is added"]))
     b.append(card(c, xs[2], y, cw, ch, 3, "Usage logged", ["which skills ran,", "which transcripts exist"]))
-    b.append(card(c, xs[3], y, cw, ch, None, "Monday run", ["stale memory archived,", "skills updated, docs checked"], accent=True))
+    b.append(card(c, xs[3], y, cw, ch, None, "Monday run", ["stale notes archived,", "skills and docs updated"], accent=True))
     for i in range(3):
         b.append(path(c, f"M{xs[i] + cw + 4} {y + ch / 2} L{xs[i + 1] - 6} {y + ch / 2}"))
     # return arc under the row

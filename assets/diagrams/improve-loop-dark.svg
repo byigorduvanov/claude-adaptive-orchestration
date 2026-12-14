@@ -30,8 +30,8 @@
 <text x="498" y="110" font-size="12.5" fill="#9DA7B3">which transcripts exist</text>
 <g filter="url(#sh)"><rect x="710" y="30" width="190" height="112" rx="14" fill="url(#acc)" stroke="none"/></g>
 <text x="728" y="65" font-size="15.5" font-weight="650" fill="#FFFFFF">Monday run</text>
-<text x="728" y="92" font-size="12.5" fill="#FFF4EE">stale memory archived,</text>
-<text x="728" y="110" font-size="12.5" fill="#FFF4EE">skills updated, docs checked</text>
+<text x="728" y="92" font-size="12.5" fill="#FFF4EE">stale notes archived,</text>
+<text x="728" y="110" font-size="12.5" fill="#FFF4EE">skills and docs updated</text>
 <path d="M214 86.0 L244 86.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
 <path d="M444 86.0 L474 86.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
 <path d="M674 86.0 L704 86.0" fill="none" stroke="#E0896A" stroke-width="2" stroke-linecap="round" marker-end="url(#arr)"/>
