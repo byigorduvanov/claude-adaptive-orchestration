@@ -20,8 +20,9 @@ CODE = re.compile(r"```.*?```|`[^`\n]*`|https?://\S+|\S+/\S+", re.S)
 HARNESS = re.compile(r"^(API Error|Failed to authenticate|You've hit your|No response requested|Prompt is too long|Credit balance)|requires usage credits|out of usage credits")
 WANTS_ENGLISH = re.compile(r"англійськ|английск|\benglish\b|по-английски", re.I)
 SYSTEM_PREFIXES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event", "[Artifact comment", "<local-command",
-                   "[SYSTEM NOTIFICATION", "Caveat:", "<command-message", "[Request interrupted")
-REASON = ("Language rule (CLAUDE.md): the owner wrote in Ukrainian or Russian, and your closing message is in English. "
+                   "[SYSTEM NOTIFICATION", "Caveat:", "<command-message", "[Request interrupted", "Stop hook feedback")
+MARK = "Language rule (CLAUDE.md)"
+REASON = (MARK + ": the owner wrote in Ukrainian or Russian, and your closing message is in English. "
           "Write the closing message again in the language of the owner's latest message (code, paths, identifiers and exact terms stay in English). "
           "Do not redo the work.")
 
@@ -35,12 +36,12 @@ def text_of(content):
 
 
 def last_turn(path):
-    """(owner's latest own words, Claude's last text after them)."""
-    prompt, reply = "", ""
+    """(owner's latest own words, Claude's last text after them, whether this hook already blocked after them)."""
+    prompt, reply, ours = "", "", False
     try:
         f = open(path, encoding="utf-8", errors="ignore")
     except (OSError, TypeError):
-        return "", ""
+        return "", "", False
     with f:
         for line in f:
             try:
@@ -49,18 +50,21 @@ def last_turn(path):
                 continue
             if not isinstance(d, dict) or d.get("isSidechain"):
                 continue
+            if MARK in line and (d.get("subtype") == "stop_hook_summary" or (d.get("type") == "user" and d.get("isMeta"))):
+                ours = True  # its own block, recorded as hook feedback; a tool result quoting the text does not count
             content = (d.get("message") or {}).get("content")
             if d.get("type") == "user" and not d.get("isMeta"):
                 if isinstance(content, list) and any(isinstance(x, dict) and x.get("type") == "tool_result" for x in content):
                     continue
                 t = text_of(content).strip()
                 if t and not t.startswith(SYSTEM_PREFIXES):
-                    prompt, reply = t, ""
+                    prompt, reply, ours = t, "", False
+                    continue
             elif d.get("type") == "assistant" and isinstance(content, list):
                 for x in content:
                     if isinstance(x, dict) and x.get("type") == "text" and x.get("text", "").strip():
                         reply = x["text"].strip()
-    return prompt, reply
+    return prompt, reply, ours
 
 
 def miss(prompt, reply):
@@ -80,9 +84,9 @@ def main():
         data = json.load(sys.stdin)
     except ValueError:
         return
-    if data.get("stop_hook_active"):
+    prompt, reply, ours = last_turn(data.get("transcript_path"))
+    if data.get("stop_hook_active") and ours:
         return
-    prompt, reply = last_turn(data.get("transcript_path"))
     if isinstance(data.get("last_assistant_message"), str) and data["last_assistant_message"].strip():
         reply = data["last_assistant_message"].strip()
     if prompt and reply and miss(prompt, reply):

@@ -65,7 +65,7 @@ Read `state.json` → `docs_read`. Fetch the changelog and the pages the audit c
 
 ## 5. Verify and sync
 
-A hook change is proven on real data, not only on its unit tests: replay it on the transcripts `summary.json` flags (cut each transcript at the event, feed the hook the same stdin JSON Claude Code sends) and read every hit; 2026-11-28 the replay found a live-money question the first ask-gate denied and API-error lines the language check flagged. A PreToolUse `ask` is honoured in bypass mode (headless probe 2026-11-28), so hooks can replace wildcard permission rules.
+A hook change is proven on real data, not only on its unit tests: replay it on the transcripts `summary.json` flags (cut each transcript at the event, feed the hook the same stdin JSON Claude Code sends) and read every hit; 2026-11-28 the replay found a live-money question the first ask-gate denied and API-error lines the language check flagged. A PreToolUse `ask` is honoured in bypass mode (headless probe 2026-11-28), so hooks can replace wildcard permission rules. A Stop hook that returns on `stop_hook_active` also goes silent after ANY other Stop hook's block; skip only when its own reason is already in the turn (2026-12-14: an English reply passed after another Stop hook blocked first).
 
 ```bash
 cd <this repo> && python3 tests/test_task_contract.py && python3 tests/test_self_improve_log.py && python3 tests/test_collect.py

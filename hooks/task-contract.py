@@ -160,7 +160,9 @@ def main():
             "for exact details. "
             "3) Tell him in his language: context size, the task file, and the same one-line prompt in a code block, "
             "so he can also paste it into any chat or the terminal. Until he answers, start no new chunk of that "
-            "work here, so nothing runs twice (running jobs, agents and their checks finish as planned); if he says to keep going here, dismiss the card "
+            "work here, so nothing runs twice (running jobs, agents and their checks finish as planned); the go-ahead or "
+            "task in the message this notice came with (\"так, будуй\", \"тестуй\") is not a new chunk: do it here "
+            "after steps 1-3, and dismiss the card if that was all the remaining work. If he says to keep going here, dismiss the card "
             "(`mcp__ccd_session__dismiss_task`) and continue. Without that tool, do steps 1 and 3 the same way. "
             "Skip all this only if the owner already said to keep going here."
         )

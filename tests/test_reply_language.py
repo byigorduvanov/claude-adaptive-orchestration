@@ -21,8 +21,9 @@ def run(prompt, reply, active=False, extra_after=None):
     fd, p = tempfile.mkstemp(suffix=".jsonl")
     with os.fdopen(fd, "w") as f:
         f.write(json.dumps({"type": "user", "message": {"content": prompt}}) + "\n")
-        if extra_after:
-            f.write(json.dumps({"type": "user", "message": {"content": extra_after}}) + "\n")
+        if extra_after:  # hook feedback is an isMeta user line in real transcripts
+            meta = isinstance(extra_after, str) and extra_after.startswith("Stop hook feedback")
+            f.write(json.dumps({"type": "user", "isMeta": meta, "message": {"content": extra_after}}) + "\n")
         f.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}]}}) + "\n")
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": p, "stop_hook_active": active}), capture_output=True, text=True)
     return r.returncode, '"block"' in r.stdout
@@ -33,7 +34,10 @@ UA = "Готово: експорт тепер має одну точку вхо�
 cases = [
     ("продовжуй", EN, False, None, True, "English after 'продовжуй' is blocked"),
     ("продовжуй", UA, False, None, False, "Ukrainian reply passes"),
-    ("продовжуй", EN, True, None, False, "stop_hook_active: never loops"),
+    ("продовжуй", EN, True, "Stop hook feedback:\nLanguage rule (CLAUDE.md): the owner wrote in Ukrainian", False, "stop_hook_active after its own block: never loops"),
+    ("продовжуй", EN, True, "Stop hook feedback:\nThe owner's attachments were copied to documents/inbox/x. File them now.", True, "stop_hook_active after another hook's block: still checked (e3162801)"),
+    ("продовжуй", EN, True, [{"type": "tool_result", "tool_use_id": "t1", "content": "grep: Language rule (CLAUDE.md): the owner wrote"}], True, "a tool result quoting the reason is not its own block: still checked"),
+    ("продовжуй", UA, True, "Stop hook feedback:\nThe owner's attachments were copied to documents/inbox/x. File them now.", False, "another hook's block, Ukrainian reply: passes"),
     ("continue please with the work", EN, False, None, False, "owner wrote English: passes"),
     ("<pasted_content id=1>Background: English brief from another session about the export job and its tests</pasted_content>", EN, False, None, False, "only a pasted English brief: passes"),
     ("напиши це англійською для партнера", EN, False, None, False, "owner asked for English: passes"),

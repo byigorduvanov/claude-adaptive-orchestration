@@ -45,6 +45,7 @@ At the end of every response, list typos found in my latest message under `**Typ
 - Run the repo's own build, vet and test commands before reporting.
 - After any remote or destructive action, re-read the real state with an independent check (re-list, `git ls-remote`, `gh api`, `pm2 jlist`, the endpoint itself) and quote that evidence.
 - A 404, an empty list, empty output or a zero exit code is NOT proof on its own: first confirm the check works on a known-existing case. If it can't be trusted, say "not verified", never "done".
+- A rule, wish or limit you name as mine cites where I said it (my quote, or a memory note or file that records my words); a README, code comment, another person's text or your inference is not my rule, so say whose it is.
 
 ## Clean up processes you started
 When a task is finished, stop what this session started and no longer needs: dev servers, backtests, soaks, watchers, port-forwards, ssh tunnels, background shells. Leave only what is meant to keep running and say what and why. Never kill processes another session or I started.
