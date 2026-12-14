@@ -207,6 +207,7 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 ├── evals/                            # reviewer runner + case format
 ├── assistant-vault/                  # template: CLAUDE.md + empty vault (index, profile, people, areas, log, sources)
 ├── benchmark/                        # blind A/B kit for two configs
+├── install.sh                        # one-command install: backup, copy, merge hooks, run tests
 ├── tests/                            # 14 files, 676 cases (force-push 183, resource ledger 143, delete 102, …)
 └── docs/
     ├── RESULTS.md                    # every run, with caveats and the failures
@@ -223,31 +224,26 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 
 ## 🚀 Install
 
-**Back up `~/.claude/CLAUDE.md` and `~/.claude/settings.json` first.**
+One command:
 
 ```bash
-git clone https://github.com/byigorduvanov/claude-adaptive-orchestration
-cd claude-adaptive-orchestration
-
-mkdir -p ~/.claude/agents ~/.claude/hooks ~/.claude/skills ~/.claude/bin ~/.claude/evals/critical-reviewer/cases
-mkdir -p ~/.claude/agent-memory/critical-reviewer
-cp agents/*.md ~/.claude/agents/
-cp hooks/*.py ~/.claude/hooks/ && chmod +x ~/.claude/hooks/*.py
-cp bin/heavy bin/power-setup.sh bin/pw-ext-mcp.mjs ~/.claude/bin/ && chmod +x ~/.claude/bin/*
-cp -R skills/task-kickoff skills/reviewer-evals skills/memory-staleness-audit skills/setup-self-improve skills/claude-context-budget-probe ~/.claude/skills/
-cp evals/run.py ~/.claude/evals/critical-reviewer/
-cp config/reviewer-memory.example.md ~/.claude/agent-memory/critical-reviewer/MEMORY.md
-cp config/protected-servers.example.txt ~/.claude/protected-servers.txt   # then list your own servers
-
-for t in tests/test_*.py; do python3 "$t"; done   # every file ends with 0 failures
+curl -fsSL https://raw.githubusercontent.com/byigorduvanov/claude-adaptive-orchestration/main/install.sh | bash
 ```
 
-Then:
+It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 676-case test suite. It is safe to run again:
 
-1. **Hooks:** merge the `hooks` block from [`config/settings.example.json`](config/settings.example.json) into `~/.claude/settings.json`, keeping your other settings. `mem-health.py` only makes sense with the [claude-mem](https://github.com/thedotmack/claude-mem) plugin; drop its entry otherwise.
-2. **Rules:** take what fits from [`config/CLAUDE.md`](config/CLAUDE.md) into `~/.claude/CLAUDE.md`, and from [`config/work-CLAUDE.md`](config/work-CLAUDE.md) into a `CLAUDE.md` above your code folders. They are written for trading code: swap the money wording for your own expensive mistakes.
-3. **Tune:** replace the failure classes with your own incidents.
-4. *Optional, macOS laptops:* `sudo ~/.claude/bin/power-setup.sh` lets `heavy-wrap` lift Low Power Mode for builds.
+- 🗄️ **Backs up first.** Every file it would change goes to `~/.claude/backups/adaptive-orchestration-<time>/`.
+- 🤝 **Merges, never overwrites.** Your settings, permissions and own hooks stay. A hook you already wired is not added twice, however its path is written, and a symlinked `settings.json` stays a symlink.
+- 🔐 **Keeps your data.** An existing `protected-servers.txt` or reviewer memory is left as is. `CLAUDE.md` is never touched.
+- 🧩 **Adapts.** `mem-health` is wired only when the [claude-mem](https://github.com/thedotmack/claude-mem) plugin is installed. Use `--no-settings` to copy files only, and `--no-tests` to skip the test run.
+
+Already cloned? Run `./install.sh` from the clone.
+
+Then, by hand, because rules are personal:
+
+1. **Rules:** take what fits from [`config/CLAUDE.md`](config/CLAUDE.md) into `~/.claude/CLAUDE.md`, and from [`config/work-CLAUDE.md`](config/work-CLAUDE.md) into a `CLAUDE.md` above your code folders. They are written for trading code: swap the money wording for your own expensive mistakes.
+2. **Your servers:** list them in `~/.claude/protected-servers.txt`, and replace the reviewer's failure classes with your own incidents.
+3. *Optional, macOS laptops:* `sudo ~/.claude/bin/power-setup.sh` lets `heavy-wrap` lift Low Power Mode for builds.
 
 New sessions pick everything up automatically.
 
@@ -257,6 +253,7 @@ New sessions pick everything up automatically.
 A separate folder for everyday tasks, so personal facts never mix with code memory:
 
 ```bash
+git clone --depth 1 https://github.com/byigorduvanov/claude-adaptive-orchestration /tmp/cao && cd /tmp/cao
 mkdir -p ~/assistant/.claude/skills
 cp -R assistant-vault/. ~/assistant/
 cp -R skills/life-interview ~/assistant/.claude/skills/
@@ -422,7 +419,7 @@ More: [docs/SOURCES.md](docs/SOURCES.md) · the setup against Anthropic's docs, 
 
 **Результати (сліпий A/B проти «ванільного» Claude Code).** На трьох задачах із грошовим кодом підтверджених дефектів удвічі менше: 2 MEDIUM + 3 LOW проти 4 MEDIUM + 6 LOW, і менше в кожній задачі. Велику фічу зроблено за 57 хв проти 107, на 27 % меншим обсягом токенів, з оцінкою 7.3 проти 5.3. Медіана розмови — 2 повідомлення замість 4. Контекст нової сесії скоротили з 88k до 48k токенів. Невдачі опубліковано теж: частка переробок помітно не впала, «команда ролей» коштувала вдвічі більше без виграшу, а кілька hook-ів відкинуто після перевірки на сотнях минулих ходів. Усе в [docs/RESULTS.md](docs/RESULTS.md).
 
-**Що всередині.** Правила `CLAUDE.md`. 12 hook-ів (без жодного виклику моделі, 676 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах.
+**Що всередині.** Правила `CLAUDE.md`. 12 hook-ів (без жодного виклику моделі, 676 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах. Ставиться однією командою (розділ [Install](#-install)): спершу резервна копія, потім злиття з твоїми налаштуваннями без дублів, в кінці прогін тестів.
 
 **Самовдосконалення.** Скіли й пам'ять веде сам Claude. Виправлення власника стає уроком у тому ж ході. Щопонеділка один прогін чистить застарілу пам'ять, а інший читає тиждень сесій, оновлює скіли, архівує мертві й звіряє сетап із документацією Anthropic. Послабити правило безпеки (гроші, видалення, force-push) сетап сам не може: це лише пропозиція власнику.
 
