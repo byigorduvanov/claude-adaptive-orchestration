@@ -117,7 +117,7 @@ Every task message goes through one loop, assembled from Anthropic's own guidanc
 6. **Finish:** every "decided X because Y", lessons written down, processes stopped.
 
 ```mermaid
-flowchart LR
+flowchart TD
     P([Task in plain words]) --> H[["Task contract hook<br/>rules next to every task"]]
     H --> M{{"Main session<br/>searches first"}}
     M -->|only the owner knows| Q["Asks once,<br/>up front"]
@@ -272,7 +272,7 @@ The folder carries its own `.claude/task-contract.md`: the hook prints it there 
 The owner does not tune the setup by hand. It learns from the work:
 
 ```mermaid
-flowchart LR
+flowchart TD
     U["You correct<br/>Claude once"] --> L["Lesson written<br/>the same turn:<br/>skill fix or memory"]
     L --> G["Hook logs every skill call<br/>and every session"]
     G --> W{{"Monday run"}}
