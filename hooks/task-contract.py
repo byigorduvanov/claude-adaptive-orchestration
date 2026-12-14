@@ -15,6 +15,9 @@ The full contract is printed once per session and again after a compaction; ever
 it still applies, since the text is already in context (2026-11-28 review: the owner's A/B measured +57% tokens for
 the rules on a small task). A long prompt used to re-print it too; on 2026-11-30 that gave 21 copies in one planning
 chat and 12 in a status chat, so it was dropped.
+BRIEF_LINE follows the contract (full or short) on every owner prompt (owner 2026-12-14): 12-08..14 gave 63 big tasks
+with 0 questions and almost no brief, mostly new tasks in mid-session where only the one-line repeat was in view, and
+wrong guesses showed up only in the result.
 The context-limit notice is printed once when the limit is crossed and again only every NOTICE_STEP tokens after
 (2026-11-28 review, 23e36343: it repeated 5 times), and offers a fresh session (a card plus a one-line prompt; never `hand_off_to_session` or a fork). Each repeat (owner,
 2026-12-04: every 50k) re-saves the task file and re-offers the card with a fresh prompt, even if he kept going here.
@@ -32,6 +35,13 @@ import sys
 CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "250000"))
 NOTICE_STEP = 50_000  # owner 2026-12-04: a notice at the limit and every 50k after it, each refreshing the task file and prompt
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
+BRIEF_LINE = (
+    "New task in this message (not a plain question; a correction or a changed goal counts): after a first look and "
+    "before the first change, open with the brief, at most 5 lines (2 for a small edit): the goal as understood, the "
+    "plan, the proof of done, assumptions tagged `з твоїх слів` / `знайшов` / `вгадав`. Ask at once only a guess that "
+    "changes the result, is costly to redo and you cannot check, and keep working on the rest; any other guess stays "
+    "a marked default."
+)
 NOTICE_RE = re.compile(r"Context is (\d+)k tokens, over the owner")
 USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"cache_read_input_tokens":(\d+)')
 
@@ -122,6 +132,7 @@ def main():
     seen, last_notice = history(path, text.splitlines()[0][:60] if text else "")
     if text:
         print(SHORT_LINE if seen else text)
+        print(BRIEF_LINE)
     used = context_tokens(path)
     if last_notice and used < last_notice - 10_000:
         last_notice = 0  # context shrank without a compaction (/rewind): re-arm the first notice

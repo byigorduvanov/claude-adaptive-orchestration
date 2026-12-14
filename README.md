@@ -61,7 +61,7 @@ flowchart LR
 |---|---|
 | [`config/CLAUDE.md`](config/CLAUDE.md) | My global rules, loaded everywhere: language, model and effort per agent, proof before "done", Claude owns its skills and memory |
 | [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | Code rules as `~/work/CLAUDE.md`: the loop above, money review, plan file for big tasks only, Git Sync. The assistant folder excludes it (`claudeMdExcludes`), so personal sessions skip ~11 KB of code rules |
-| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction; one line otherwise). A folder can carry its own `.claude/task-contract.md`: the trading workspace adds trade ids and exchange ports, the assistant folder has one for documents and payments, so the owner does not have to write them |
+| [`hooks/task-contract.py`](hooks/task-contract.py) | Adds seven working rules to the first owner prompt of a session (again after a compaction; one line otherwise), plus a brief reminder on every owner prompt. A folder can carry its own `.claude/task-contract.md`: the trading workspace adds trade ids and exchange ports, the assistant folder has one for documents and payments, so the owner does not have to write them |
 | [`hooks/plan-gate.py`](hooks/plan-gate.py) | Blocks the second worker agent of a session until a plan file exists. One agent, and read-only agents, stay free |
 | [`hooks/ask-gate.py`](hooks/ask-gate.py) | Denies a mid-task question that offers a "(Recommended)" option: that option is the answer. Deletion, force-push, teardown and money questions pass |
 | [`hooks/reply-language.py`](hooks/reply-language.py) | Stop hook: when the owner wrote in Ukrainian and the closing text is English prose, asks once for the closing text in Ukrainian |
@@ -225,7 +225,7 @@ All of them are plain Python, make no model call, exit 0 on any error, and have 
 
 ### Task contract
 
-A `UserPromptSubmit` hook that adds this to the first owner prompt of a session (and after a compaction; one line on later prompts), and nothing to agent reports or app events:
+A `UserPromptSubmit` hook that adds this to the first owner prompt of a session (and after a compaction; one line on later prompts), and nothing to agent reports or app events. Every owner prompt also gets one brief reminder: a new task opens with a brief (goal as understood, what will be done, what proves done, assumptions tagged with their source), and a guess that changes the result and cannot be checked is asked first. Added 2026-12-14: in the week before, 63 big tasks of my own got no question and almost no brief, so wrong guesses showed up only in the result:
 
 ```text
 1. Choose the workflow yourself (solo, agents, plan file) per the loop in CLAUDE.md.
@@ -242,7 +242,9 @@ A `UserPromptSubmit` hook that adds this to the first owner prompt of a session 
 7. After two failed fixes in a row, stop and hand over a clean prompt for a new session.
 ```
 
-Shortened here; [the script](hooks/task-contract.py) has the full text. Why a hook: `CLAUDE.md` is read at the**Context reminder.** The hook also reads the session transcript. Once the last request carried at least 250k tokens of context (`TASK_CONTRACT_CONTEXT_LIMIT`), it tells the model to save the plan and state to a task file and offer a fresh session (a one-click card plus a one-line prompt), and to start no new chunk of work until the owner answers. Past the limit it repeats every 50k, refreshing the file and the card. Reason: in 14 days of my own logs, 77% of the main-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation; on 2026-12-08 sessions past 200k held 89% of all tokens. The limit started at 150k, went to 350k on 2026-11-24 and to 250k on 2026-12-08.in-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation. The limit started at 150k; I raised it to 350k on 2026-11-24.
+Shortened here; [the script](hooks/task-contract.py) has the full text. Why a hook: `CLAUDE.md` is read at the start and fades in a long session, while the hook puts the rules next to each task. It costs no model call.
+
+**Context reminder.** The hook also reads the session transcript. Once the last request carried at least 250k tokens of context (`TASK_CONTRACT_CONTEXT_LIMIT`), it tells the model to save the plan and state to a task file and offer a fresh session (a one-click card plus a one-line prompt), and to start no new chunk of work until the owner answers. Past the limit it repeats every 50k, refreshing the file and the card. Reason: in 14 days of my own logs, 77% of the main-session cost came from sessions that grew to 200–500k tokens, because every request re-reads the whole conversation; on 2026-12-08 sessions past 200k held 89% of all tokens. The limit started at 150k, went to 350k on 2026-11-24 and to 250k on 2026-12-08.
 
 > [!NOTE]
 > It is an instruction, not a lock: the model can still break it.

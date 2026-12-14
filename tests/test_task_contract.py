@@ -5,6 +5,9 @@ import subprocess
 import sys
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "task-contract.py")
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("task_contract", HOOK); _tc = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_tc)
+BRIEF = _tc.BRIEF_LINE
 CASES = [
     ('{"prompt":"fix this"}', True),
     ('{"prompt":"<system-reminder>ctx</system-reminder>fix this"}', True),
@@ -67,7 +70,9 @@ OWN = [
 ]
 for cwd, expected in OWN:
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "fix this", "cwd": cwd}), capture_output=True, text=True)
-    ok = r.stdout.startswith("Task contract") if expected is None else r.stdout == expected
+    # the brief reminder follows any printed contract (2026-12-14); an empty contract file prints nothing at all
+    brief = BRIEF in r.stdout
+    ok = (r.stdout.startswith("Task contract") and brief) if expected is None else (r.stdout == "" if expected == "" else r.stdout.startswith(expected) and brief)
     if r.returncode != 0 or not ok:
         failures += 1
         print("FAIL project contract", cwd, "exit", r.returncode, repr(r.stdout[:60]))
@@ -111,6 +116,8 @@ for prompt, path, want, notice in ONCE:
     env = {k: v for k, v in os.environ.items() if k != "TASK_CONTRACT_CONTEXT_LIMIT"}
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": prompt, "transcript_path": path}), capture_output=True, text=True, env=env)
     got = "full" if "\n7. " in r.stdout else "short" if "still applies" in r.stdout else "none"
+    if got != "none" and BRIEF not in r.stdout:  # brief reminder on every owner prompt (2026-12-14)
+        got += "-nobrief"
     has_notice = "over the owner's" in r.stdout  # first and repeat notices share this header (repeat text changed 2026-12-04)
     kind = ("repeat" if "(repeat; previous notice at" in r.stdout else "first") if has_notice else False
     if r.returncode != 0 or got != want or (has_notice != notice if isinstance(notice, bool) else kind != notice):
@@ -121,7 +128,7 @@ other = tempfile.mkdtemp(); os.makedirs(os.path.join(other, ".claude"))
 open(os.path.join(other, ".claude", "task-contract.md"), "w").write("Trading task contract (ignore for a plain question or conversation):\n1. trade id\n7. x\n")
 moved = hist("contract")
 r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "fix this", "cwd": other, "transcript_path": moved}), capture_output=True, text=True)
-if "trade id" not in r.stdout:
+if "trade id" not in r.stdout or BRIEF not in r.stdout:
     failures += 1
     print("FAIL moved into a folder with its own contract: got", repr(r.stdout[:60]))
 EXTRA = 2
