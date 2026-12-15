@@ -319,6 +319,7 @@ class TestInboxChildDigestHtml(BoardCase):
         self.ok("chunk", "add", "t1", "c1", "--subject", "Parser")
         self.ok("ask", "t1", "c1", "--question", "Which port?", "--options", "80|8080")
         self.ok("ask", "t1", "c1", "--question", "Which lib?", "--recommended", "stdlib", "--why", "no deps")
+        self.assertTrue(json.loads(self.ok("digest", "--json"))["work"][0]["updated"])
         out = self.ok("digest")
         titles = ["Чекає на тебе", "Вирішено без тебе", "Хто що робить", "Довгі цілі", "Зупинились", "Останні події"]
         pos = [out.index(t) for t in titles]

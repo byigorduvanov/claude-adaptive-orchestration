@@ -1152,7 +1152,7 @@ def cmd_digest(a):
             "briefs": [{"task": t["slug"], "chunk": c["id"], "subject": c.get("subject")} for t, c in v["briefs"]],
             "auto_closed": [dict(r, task=t["slug"]) for t, r in v["auto"]],
             "work": [{"task": t["slug"], "chunk": c["id"], "subject": c.get("subject"), "status": c["status"],
-                      "owner": c.get("owner")} for t, c in v["work"]],
+                      "owner": c.get("owner"), "updated": c.get("updated")} for t, c in v["work"]],
             "goals": [dict(g, slug=s) for s, g in v["goals"]],
             "goals_waiting": [{"slug": s, "waits_for": goal_waits_for(g), "goal_file": g.get("goal_file")}
                               for s, g in v["goals_waiting"]],
