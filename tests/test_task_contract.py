@@ -40,10 +40,10 @@ def transcript(tokens, sidechain_tokens=None):
 CTX = [
     ("fix this", transcript(420000), True),
     ("fix this", transcript(90000), False),
-    ("fix this", transcript(240000), False),
-    ("fix this", transcript(260000), True),
-    ("fix this", transcript(249999), False),
-    ("fix this", transcript(250000), True),
+    ("fix this", transcript(290000), False),
+    ("fix this", transcript(310000), True),
+    ("fix this", transcript(299999), False),  # the limit is 300k since 2026-12-15 (was 250k)
+    ("fix this", transcript(300000), True),
     ("fix this", transcript(200000), True, "150000"),
     ("fix this", transcript(90000, sidechain_tokens=400000), False),
     ("fix this", "/nonexistent.jsonl", False),

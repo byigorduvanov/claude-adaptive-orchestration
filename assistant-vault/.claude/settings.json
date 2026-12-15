@@ -1,5 +1,18 @@
 {
   "permissions": {
     "defaultMode": "bypassPermissions"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.claude/skills/main-mind/scripts/board.py\"; [ -f \"$f\" ] && python3 \"$f\" digest --hook; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }

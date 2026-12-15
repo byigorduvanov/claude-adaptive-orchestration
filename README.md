@@ -138,17 +138,18 @@ Safety without permission prompts. Each guard answers **the session** with a rea
 | [`ask-gate`](hooks/ask-gate.py) | a mid-task question that already has a "(Recommended)" option | questions about deletion, force-push, teardown, money | 32 |
 | [`plan-gate`](hooks/plan-gate.py) | a second worker agent before a plan file exists | one agent, and read-only agents (search, review, verify) | 20 |
 
-All 12 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`).
+All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 68 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
 
 ## <img src="assets/icons/package.svg" width="30" height="30" alt="" align="top"> What's inside
 
 | Piece | What it gives you |
 |---|---|
 | <img src="assets/icons/rules.svg" width="24" height="24" alt="" align="absmiddle"> [`config/CLAUDE.md`](config/CLAUDE.md), [`config/work-CLAUDE.md`](config/work-CLAUDE.md) | The real rules: language, model per agent, proof before "done", ask up front, money review, git sync. Code rules load only under the code folder, so a personal-assistant session skips ~11 KB of them |
-| <img src="assets/icons/hook.svg" width="24" height="24" alt="" align="absmiddle"> [`hooks/`](hooks) | 12 hooks: task contract, 4 guards, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
+| <img src="assets/icons/hook.svg" width="24" height="24" alt="" align="absmiddle"> [`hooks/`](hooks) | 16 hooks: task contract, 4 guards, the main-mind board hooks, resource ledger, memory health, reply language, browser-tab cleanup, Low Power Mode for heavy builds, rustfmt on edit, usage log |
 | <img src="assets/icons/bot.svg" width="24" height="24" alt="" align="absmiddle"> [`agents/`](agents) | `scout` (haiku), `reviewer` (sonnet), `critical-reviewer` (opus) and `verifier` (opus), each read-only and narrow |
 | <img src="assets/icons/flask.svg" width="24" height="24" alt="" align="absmiddle"> [`evals/`](evals/run.py), [`skills/reviewer-evals`](skills/reviewer-evals/SKILL.md) | Each confirmed incident becomes a failure class and a test of the reviewer |
 | <img src="assets/icons/target.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/task-kickoff`](skills/task-kickoff/SKILL.md) | Start of a new or vague task: look first, brief, every question in one block, then work to a proven end |
+| <img src="assets/icons/workflow.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/main-mind`](skills/main-mind/SKILL.md), [`skills/orchestrator-child`](skills/orchestrator-child/SKILL.md), [`skills/goal-loop`](skills/goal-loop/SKILL.md) | One chat for the owner: the main mind writes no code, starts orchestrator sessions in the code folders and keeps every brief, question, decision and result on a file board (`board`); long goals run as a loop of fresh sessions |
 | <img src="assets/icons/loop.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/setup-self-improve`](skills/setup-self-improve/SKILL.md), [`skills/memory-staleness-audit`](skills/memory-staleness-audit/SKILL.md) | The weekly loop that keeps skills and memory fresh |
 | <img src="assets/icons/ruler.svg" width="24" height="24" alt="" align="absmiddle"> [`skills/claude-context-budget-probe`](skills/claude-context-budget-probe/SKILL.md) | Measures what a fresh session loads before your first word, and proves a trim worked ([findings](docs/context-budget.md)) |
 | <img src="assets/icons/vault.svg" width="24" height="24" alt="" align="absmiddle"> [`assistant-vault/`](assistant-vault/CLAUDE.md), [`skills/life-interview`](skills/life-interview/SKILL.md) | A personal assistant kept apart from code memory: an Obsidian-ready vault and a week-long interview that fills it |
@@ -177,8 +178,13 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 │   ├── resource-ledger.py            # PostToolUse(Bash) + Stop + SessionStart: what Claude left running
 │   ├── mem-health.py                 # SessionStart: one line when the memory observer lost its login
 │   ├── rustfmt-on-edit.py            # PostToolUse(Edit/Write): rustfmt only the edited .rs file
-│   └── self-improve-log.py           # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
+│   ├── self-improve-log.py           # PreToolUse(Skill) + SessionEnd/Stop: usage and session logs
+│   ├── board-child.py                # UserPromptSubmit + PreToolUse(start_session): a session the main mind started works through the board
+│   ├── main-mind-nocode.py           # PreToolUse(Edit/Write/Bash): the main mind edits no code in the work folders
+│   ├── context-handoff.py            # PreCompact + SessionStart(compact): state goes to the task file before compaction
+│   └── board_lib.py                  # shared helpers of the board hooks (a module, not a hook)
 ├── bin/
+│   ├── board                         # the board command: `board digest`, `board ask`, `board report` …
 │   ├── heavy                         # holds Low Power Mode off for a job, restores the owner's setting
 │   ├── pw-ext-mcp.mjs                # Playwright --extension wrapper: closing ends this session's tabs
 │   └── power-setup.sh                # one-time sudo: exact pmset rule, no idle sleep on battery
@@ -193,7 +199,10 @@ All 12 hooks are plain Python, make **no model call**, exit 0 on any error and h
 │   ├── memory-staleness-audit/       # lint script + skill: stale memory notes
 │   ├── setup-self-improve/           # weekly: learn from sessions, update skills, archive dead ones
 │   ├── claude-context-budget-probe/  # measure the context a fresh session starts with
-│   └── life-interview/               # one interview day: ask, write dated facts, tick the checklist
+│   ├── life-interview/               # one interview day: ask, write dated facts, tick the checklist
+│   ├── main-mind/                    # single entry point: board.py, the skill, 68 tests
+│   ├── orchestrator-child/           # how a session started by the main mind works: board only, never asks the owner
+│   └── goal-loop/                    # a long goal: intake, goal file with gates, a loop of fresh sessions, a global registry
 ├── evals/                            # reviewer runner + case format
 ├── assistant-vault/                  # template: CLAUDE.md + empty vault (index, profile, people, areas, log, sources)
 ├── benchmark/                        # blind A/B kit for two configs
@@ -341,6 +350,7 @@ A `PreToolUse` hook on `Agent`. "Big task → plan file" was easy to forget once
 <details>
 <summary><b>Smaller hooks</b>: memory health, reply language, Low Power Mode, browser tabs, rustfmt</summary>
 
+- **Main mind** ([skill](skills/main-mind/SKILL.md), [`board.py`](skills/main-mind/scripts/board.py), [`bin/board`](bin/board)): the owner gives every task in one chat, in the assistant folder. That chat takes the role with `board main set`, asks which code folder, and starts one orchestrator session per independent chunk there; it writes no code itself. Briefs, questions, decisions and results are files under `~/.claude/board`, written only through `board`, so nothing lives only in a chat and a replaced main chat loses nothing. Three hooks hold it together: **[`board-child.py`](hooks/board-child.py)** tells a started session it is a board child (it never asks the owner: [`ask-gate`](hooks/ask-gate.py) denies its questions and points to `board ask`), **[`main-mind-nocode.py`](hooks/main-mind-nocode.py)** denies the main mind's edits under `~/work/` outside the assistant folder and `.plans/`, and **[`context-handoff.py`](hooks/context-handoff.py)** saves state to the task file before compaction. Without a board (`~/.claude/board/main.json`) all of them stay silent. The paths `~/work/` and `~/work/Claude-AI` (the assistant folder) are the owner's: change them in `main-mind-nocode.py` for your layout.
 - **[`mem-health.py`](hooks/mem-health.py)** (`SessionStart`): one line when the [claude-mem](https://github.com/thedotmack/claude-mem) observer has lost its login and silently stopped saving; silent when healthy, and a known harmless warning stays silent.
 - **[`reply-language.py`](hooks/reply-language.py)** (`Stop`): when the owner wrote in Ukrainian and the closing text is English prose, asks once for it in Ukrainian; still checks after another Stop hook's block.
 - **[`heavy-wrap.py`](hooks/heavy-wrap.py)** + [`bin/heavy`](bin/heavy): on a laptop in Low Power Mode, a heavy local command (cargo/go builds, Docker tests, `make`, `pnpm build`, pytest, backtests) runs with it off, and the owner's setting comes back when the last heavy job ends, even after `exit` or a kill. Quoted text, heredocs and `ssh` commands are left alone.

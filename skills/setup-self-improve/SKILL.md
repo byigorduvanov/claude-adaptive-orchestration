@@ -11,13 +11,13 @@ Paths: state in `~/.claude/self-improve/` (`skill-usage.jsonl` and `sessions.jso
 
 ## Guards (read before changing anything)
 
-- **Allowed alone**, with a backup and a line in the report: new skills, edits to skills, project `CLAUDE.md` / `.claude/rules/`, agents, hooks and their tests, memory notes, and non-safety lines of `~/.claude/CLAUDE.md` and the task contract. A global `CLAUDE.md`, hook or settings diff first gets one fresh `reviewer` (sonnet/high) with the diff and its evidence, not your conclusions; apply after it finds nothing blocking.
+- **Allowed alone**, with a backup and a line in the report: new skills, edits to skills, project `CLAUDE.md` / `.claude/rules/`, agents, hooks and their tests, memory notes, and non-safety lines of `~/.claude/CLAUDE.md`, of `~/work/CLAUDE.md` (code rules, split from the global file 2026-12-10; treat it as a global file, not a project one) and the task contract. A global `CLAUDE.md`, hook or settings diff first gets one fresh `reviewer` (sonnet/high) with the diff and its evidence, not your conclusions; apply after it finds nothing blocking.
 - **Proposals only** (applied after a yes): deleting or disabling a rule, agent or hook; any change to a safety rule (next bullet); any new permission prompt. A proposal not answered by the next run is decided by that run, by kind: an additive, non-safety edit (a new or reworded rule line, a hook fix) is applied with its recommended option, unless it touches a line named in the safety-rule bullet or adds an ask, deny or prompt; a deletion, a disable, a new permission prompt or a safety change is dropped and logged in the report, never applied without a yes. Skills and memory notes are not proposals: the owner handed them over (CLAUDE.md "Skills and memory: you own them"). Archive them yourself by moving to `~/.claude/archive/<date>/<same path under ~>` and list each move in the report, except a safety rule or the only record of an incident: those are proposals.
 - **Never weaken a safety rule** by self-edit — money paths, payments, order size, deletion, force-push, retired hosts, the "keep operational preconditions verbatim" rule. Such a change is always a proposal, even when it looks like cleanup.
 - A rule or skill section you create cites its evidence: the session id(s) or digest file it came from.
 - At most 5 new skills per run. Prefer updating an overlapping skill over adding one.
 - Back up before every edit: `cp -p` the file to `~/.claude/self-improve/backups/<YYYY-MM-DD>/<path relative to ~>` (keep the directory structure, so a restore is one `cp`). Re-read a file right before editing it: another session may change it during the run (2026-11-16: a memory note was corrected mid-run, and the edit had to follow it).
-- Project skills live in git repos: fetch first (global CLAUDE.md "Git Sync"), commit by pathspec with a one-line message, never push trading repos. A folder that is not a repo gets the backup only.
+- Project skills live in git repos: fetch first (`~/work/CLAUDE.md` "Git Sync"), commit by pathspec with a one-line message, never push trading repos. A folder that is not a repo gets the backup only.
 - **The memory audit runs at the same moment.** Both Monday tasks fire together when the Mac wakes: on 11-16, 11-23 and 11-30 `memory-staleness-audit` and this run started in the same second, and on 11-16 a memory note changed under this run. That task takes `~/.claude/self-improve/memory-audit.lock` as its first command and refreshes it after each step. Before your first edit of a memory note, `MEMORY.md`, the vault or the `memory-staleness-audit` skill, wait while the lock exists and is younger than 30 minutes: Bash with `run_in_background` and `L=~/.claude/self-improve/memory-audit.lock; until [ ! -e "$L" ] || [ -z "$(find "$L" -mmin -30)" ]; do sleep 20; done`. Then re-read those files.
 - Subagents set `model` and `effort` explicitly (global CLAUDE.md tiers): transcript readers `sonnet`/`medium`.
 
@@ -45,6 +45,13 @@ Before the first reader, write the plan file (`.plans/<date>-setup-self-improve.
 
 Treat what the agents return as claims: open the digest (or the transcript it names) and check the quote before acting on it.
 
+**Rework trend (weekly, same method as the 2026-11-30 baseline).** Also give each batch agent the per-session line
+format of `references/rework-reader-brief.md`; token and tool numbers come from `scripts/session_metrics.py
+<digests_dir> <out.tsv>`, the aggregate from `scripts/rework_agg.py <week's rework folder>` (it reads `batch-*.out.md` and `metrics.tsv` there;
+readers' TSV or `|`-separated lines both parse since 2026-12-14, when 5 of 8 readers used bare `|` and only 49 of 124 counted). Report rework % and sessions with `wrong_approach`, `asked_needlessly`,
+`forgot_context` against the baseline 43% and 29 / 10 / 11 of 166, and how many new-task sessions used
+`task-kickoff`. One week is a small sample: say n. Week to 2026-12-07: 63% of 134 (rework 0/1/2 = 49/58/27; `wrong_approach` 32, `unasked_change` 15, `asked_needlessly` 11, `forgot_context` 12 sessions); different readers each week and forked sessions counted twice, so read a jump of this size as noise plus the forks before reading it as a trend. Week to 2026-12-14: 53% of 120 (0/1/2 = 56/43/21; sessions by cause `report_unclear` 23, `wrong_approach` 21, `unasked_change` 9, `forgot_context` 6, `asked_needlessly` 5); sessions with agents 63% vs solo 40%.
+
 ## 3. Decide and change
 
 For each confirmed finding, pick one:
@@ -54,9 +61,9 @@ For each confirmed finding, pick one:
 - **Global rule** → a proposal only: write the exact diff into the report.
 
 Then the dead-weight pass:
-- `skill-usage.md` lines marked `UNUSED`, and skills whose `expires:` date has passed → archive them (move, as above), except skills the owner runs by hand on a schedule. Archived skills can come back with a plain `mv`.
+- `skill-usage.md` lines marked `UNUSED`, and skills whose `expires:` date has passed → archive them (move, as above), except skills the owner runs by hand on a schedule, and infrastructure skills that other runs depend on even when idle: `goal-loop`, `web-research-access` (owner asked for both on 2026-12-14), `main-mind`, `orchestrator-child`. Archived skills can come back with a plain `mv`.
 - Memory notes that contradict a skill or reference on a money rule (2026-11-12: a feedback note "SL always from the anchor" next to a backtest safe set with SL from the fill) → a question for the owner, never a self-edit.
-- Rules that never fired or contradict each other (read `~/.claude/CLAUDE.md`, the task contract in `~/.claude/hooks/task-contract.py`, project `CLAUDE.md` files touched this week) → proposals.
+- Rules that never fired or contradict each other (read `~/.claude/CLAUDE.md`, `~/work/CLAUDE.md`, the task contract in `~/.claude/hooks/task-contract.py`, the board hooks `board-child.py`, `main-mind-nocode.py`, `board_lib.py` and the skills `main-mind`, `orchestrator-child`, project `CLAUDE.md` files touched this week) → proposals.
 - Project `CLAUDE.md` over 200 lines (`docs/best-practice-audit-2026-11.md` #2) → trim at most one per run: move procedures into a skill, keep warnings verbatim. Run `git status` in that repo first: the working-tree file is what loads, and a trim already sitting uncommitted (2026-11-16: two trading-service repos since 10-21) is a question for the owner, not a second trim.
 
 ## 4. Re-check Anthropic's docs

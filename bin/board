@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python3 "$HOME/.claude/skills/main-mind/scripts/board.py" "$@"

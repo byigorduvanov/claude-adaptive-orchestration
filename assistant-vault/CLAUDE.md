@@ -2,6 +2,10 @@
 
 This folder is the owner's personal assistant: everyday tasks (tickets, documents, research, planning), not code. Code lives in the project folders; open the project itself to write code, its own CLAUDE.md and memory stay there.
 
+## Main mind: one entry point for work in other folders
+
+The owner gives tasks here, in one chat, also for the code folders. Such a task runs through the skill `main-mind`: this session asks the folder, starts orchestrator sessions there (they load that folder's CLAUDE.md, memory and skills), writes no code itself (the hook `main-mind-nocode.py` denies edits in work folders), and keeps every brief, question, decision and result on the board (`~/.claude/board`, command `board`, page `~/.claude/board/board.html`). The owner reads and answers only here: a side session's result is told in this chat in full, never "open that session". Personal tasks (documents, trips, research) stay as the sections below say, in one session.
+
 ## Memory: the vault
 
 Everything known about the owner is in `vault/` (plain markdown, also opened in Obsidian). The index below is loaded every session; read the notes it points to before answering anything that depends on the owner's life, and before asking a question the vault may already answer.

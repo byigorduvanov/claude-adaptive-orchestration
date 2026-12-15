@@ -15,11 +15,20 @@ A `>` counts as a file write only outside quotes and heredoc bodies: `created_at
 `a > b` in inline Python made read-only looking count as an edit and denied task-kickoff's up-front questions
 (2026-12-07 replay: 2aa6f345 and its two forks). The cost: a write hidden inside `bash -c '...'` or `ssh box '...'`
 is not seen as an edit, which again errs toward letting a question through.
+Board (board-spec.md, 2026-12-15): a board child is always denied (it asks on the board); a session whose first prompt
+has the line `[unattended-run goal=<slug>]` (a scheduled goal-loop run, nobody there) is always denied; the main mind
+is never denied by the mid-task "(Recommended)" rule (it relays children's questions and asks the folder at intake).
 Exits 0 always; a block is a JSON `deny` with the reason, which Claude sees and acts on.
 """
 import json
+import os
 import re
 import sys
+
+try:
+    import board_lib  # shared with board-child.py / task-contract.py; missing or broken means no board rules
+except Exception:
+    board_lib = None
 
 MID_ASK_CALLS = 15
 EDITS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -44,6 +53,10 @@ REASON = (
     "your answer. Take it, keep working, and list it in the final summary as \"decided X because Y\" so the owner can "
     "reverse it. Ask mid-task only for deletion, force-push, live infra teardown or more money at risk; if this is "
     "one of those, name it in the question and ask again."
+)
+UNATTENDED_REASON = (
+    "Unattended run: nobody answers here. Write the question into the goal file as the skill `goal-loop` says, set the "
+    "goal `waiting-owner`, and end the run."
 )
 
 
@@ -100,6 +113,36 @@ def state(path, current_id):
     return calls, edited
 
 
+def board_child(data):
+    """(task, chunk) when this session is a board child (board-spec.md section 3, 2026-12-15), else None.
+
+    Child = session_id in <BOARD_ROOT or ~/.claude/board>/children.json, or a valid marker line in the first user
+    message of the transcript (board_lib.transcript_child: task exists, not the main mind), so a failed children.json
+    write does not turn a child into an ordinary session; the main mind (main.json cc_session) never is.
+    Any error means not a child: other sessions see no change."""
+    try:
+        sid = data.get("session_id")
+        if not sid:
+            return None
+        if board_lib:
+            m = board_lib.transcript_child(data)
+            if m:
+                return m
+        root = os.environ.get("BOARD_ROOT") or os.path.expanduser("~/.claude/board")
+        try:
+            with open(os.path.join(root, "main.json"), encoding="utf-8") as f:
+                main_cc = json.load(f).get("cc_session")
+        except Exception:
+            main_cc = None
+        if main_cc and str(main_cc) == str(sid):
+            return None
+        with open(os.path.join(root, "children.json"), encoding="utf-8") as f:
+            me = json.load(f).get(str(sid))
+        return (str(me.get("task", "<slug>")), str(me.get("chunk", "<chunk>"))) if isinstance(me, dict) else None
+    except Exception:
+        return None
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -107,6 +150,17 @@ def main():
         return
     if data.get("tool_name") != "AskUserQuestion":
         return
+    child = board_child(data)
+    if child:
+        reason = (f"Board child: the owner is not asked here. Record it: `board ask {child[0]} {child[1]} --question … "
+                  "[--recommended … --why …]`, then go on with what does not depend on it.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+        return
+    if board_lib and board_lib.unattended_goal(data):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": UNATTENDED_REASON}}))
+        return
+    if board_lib and board_lib.is_main(data.get("session_id")):
+        return  # the main mind relays children's questions and asks the folder at intake: no mid-task rule
     text = json.dumps((data.get("tool_input") or {}).get("questions") or [], ensure_ascii=False)
     if not RECOMMENDED.search(text) or EXCEPTIONS.search(text):
         return

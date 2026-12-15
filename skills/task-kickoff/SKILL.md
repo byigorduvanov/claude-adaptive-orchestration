@@ -18,6 +18,12 @@ background before you ask: AskUserQuestion waits for the owner. Read what alread
 `.plans/`, the vault for personal tasks (the assistant vault and case journal), and past work on the same
 topic (claude-mem search). Copy every value the owner already fixed (a threshold, a venue, "TP 12 is the max",
 the look of an existing page) into the brief as a constraint: never re-decide it.
+Anything that builds, designs or chooses an approach: the look includes a research pass on how it has already been
+done (GitHub repos, forums, docs, ready-made tools; skill `web-research-access`, parallel sonnet readers), and step 3
+becomes a report plus proposal: what was found with sources, the options, your pick, each one's weak spots, every
+part naming the solution it is taken from and your own ideas marked as yours. Then stop; build after the owner
+chooses (global rule "Research before work", owner 2026-12-15; 14.12 a single-entry design was edited in before he
+chose, 15.12 a design was proposed partly from Claude's own ideas instead of from how others did it).
 
 ## 2. Sweep the forks
 Go through `references/forks.md`: the decisions that came up mid-task in real sessions. For each fork that applies:
@@ -50,9 +56,9 @@ The owner never answers the same thing twice. Big task → the answers and defau
 
 ## 5. Work to the end; a mid-task question must pass this test
 Not covered by the brief, the answers or memory, AND you cannot check it yourself, AND it is on the owner's
-mid-task list (CLAUDE.md Speed): deleting his files, force-push, tearing down live infra, more money at risk than
-the task allowed, or a choice only he can make with no recommended answer. Sending or paying in his name always waits
-for his yes. Deploys, restarts and probes are no-ask.
+mid-task list (CLAUDE.md Speed): deleting his files, tearing down live infra, more money at risk than
+the task allowed, or a choice only he can make with no recommended answer. In the assistant folder, sending or
+paying in his name always waits for his yes (its own CLAUDE.md). Deploys, restarts and probes are no-ask.
 Otherwise decide, write "вирішив X, бо Y", keep going.
 A question that passes: finish everything that does not depend on it first, ask once in plain words with what is
 blocked and what you will do meanwhile, and send a one-line `PushNotification`.

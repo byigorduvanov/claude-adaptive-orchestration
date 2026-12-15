@@ -7,7 +7,7 @@ The hook also fires on background-agent reports and app events: those get nothin
 
 Past CONTEXT_LIMIT tokens of context it also tells the model to hand the work off to a new
 session: every request re-reads the whole conversation, so long sessions are where the cost is.
-CONTEXT_LIMIT (250k since 2026-12-08, owner: sessions past 200k hold 89% of all tokens; was 400k) must stay well below autoCompactWindow (600k in settings.json, compaction near ~567k) or
+CONTEXT_LIMIT (300k since 2026-12-15, owner: "Так, 300k"; 250k from 2026-12-08, when sessions past 200k held 89% of all tokens; before that 400k) must stay well below autoCompactWindow (600k in settings.json, compaction near ~567k) or
 compaction resets the context before the notice can ever fire. 2026-12-04: Anthropic's 400k default was tried and
 reverted by the owner: he wants this notice and a fresh chat, compaction only as the net for unattended plans.
 
@@ -26,13 +26,23 @@ The built-in contract is for any code repo. A folder can replace it: if `.claude
 working directory or a parent, its text is printed instead (an empty file means no contract there). The trading
 workspace carries its own with the trade-id and exchange-port lines; a personal assistant folder carries one for
 documents and payments.
+
+The context-limit notice (first and repeats) has three more variants (2026-12-15): a board child (plan file +
+`board report`), the main mind (task file + a one-line prompt in a code block, never a card; the new main chat runs
+`board main set`), and an unattended run (first prompt holds the line `[unattended-run goal=<slug>]`: state into the
+goal file, end the run, no card, no owner text). Every other session gets the notice above unchanged.
 """
 import json
 import os
 import re
 import sys
 
-CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "250000"))
+try:
+    import board_lib  # main mind / unattended-run detection, shared with ask-gate.py; missing means neither
+except Exception:
+    board_lib = None
+
+CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "300000"))
 NOTICE_STEP = 50_000  # owner 2026-12-04: a notice at the limit and every 50k after it, each refreshing the task file and prompt
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
 BRIEF_LINE = (
@@ -55,6 +65,85 @@ CONTRACT = """Task contract (ignore for a plain question or conversation):
 7. After two failed fixes in a row, stop and report what is known and a clean prompt for a new session instead of a third try."""
 
 SYSTEM_PREFIXES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event", "[Artifact comment", "<local-command-stdout")
+# Board child (board-spec.md section 3, 2026-12-15): a session the main mind started for one chunk never asks the owner.
+# Same test as board-child.py: session_id in <BOARD_ROOT or ~/.claude/board>/children.json, or a valid marker in the prompt
+# (tasks/<slug>/task.json exists); the main mind (main.json cc_session) is never a child.
+BOARD_CHILD_LINE = (
+    "Board child: this session's brief, questions and decisions go to the board (`board brief`, `board ask`), never to "
+    "the chat; nothing here is asked with AskUserQuestion or a card, and \"open with the brief\" / \"ask at once\" above "
+    "mean write it on the board and keep going. Where the contract says to interview the owner, build in a fresh "
+    "session or hand him a clean prompt for a new session: put the questions on the board with `board ask`, and for a "
+    "fresh session run `board report <slug> <chunk> --status blocked --result \"needs successor: <plan file>\"`."
+)
+BOARD_MARKER = re.compile(r"^[ \t]*\[board-child task=([A-Za-z0-9._-]+) chunk=([A-Za-z0-9._-]+)\][ \t]*$", re.M)
+
+
+def _board_json(root, name):
+    try:
+        with open(os.path.join(root, name), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def board_child(data, prompt):
+    """(task, chunk) when this session is a board child, else None; None on any error, so other sessions see no change."""
+    try:
+        sid = str(data.get("session_id") or "")
+        root = os.environ.get("BOARD_ROOT") or os.path.expanduser("~/.claude/board")
+        main_cc = str(_board_json(root, "main.json").get("cc_session") or "")
+        if main_cc and sid == main_cc:
+            return None
+        m = BOARD_MARKER.search(prompt)
+        if m and os.path.isfile(os.path.join(root, "tasks", m.group(1), "task.json")):
+            return m.group(1), m.group(2)
+        if not sid:
+            return None
+        me = _board_json(root, "children.json").get(sid)
+        return (str(me.get("task") or "<slug>"), str(me.get("chunk") or "<chunk>")) if isinstance(me, dict) else None
+    except Exception:
+        return None
+
+
+def child_notice(used, child):
+    """The context-limit notice for a board child (skill orchestrator-child section 7): no card, no owner."""
+    return (
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit. Board child (task "
+        f"{child[0]}, chunk {child[1]}): finish only the step in hand, then update your plan file with Context / Status "
+        f"/ Next, run `board report {child[0]} {child[1]} --status blocked --result \"needs successor: <plan file "
+        "path>\"`, and start no new piece of work here (skill `orchestrator-child` section 7). No card, no message to the "
+        "owner: the main mind starts the successor."
+    )
+
+
+def main_notice(used, last_notice):
+    """The context-limit notice for the main mind (skill main-mind section 7): no card, the owner opens the new chat."""
+    again = f" (repeat; previous notice at {last_notice // 1000}k)" if last_notice else ""
+    return (
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit{again}. Main mind (skill "
+        "`main-mind` section 7): the task state is on the board and in the task file, nothing may live only in this "
+        "chat. Do what this message asks first. Then 1) update the task file (the `.plans/` file of the current task, "
+        "else its case journal in ~/work/Claude-AI) with everything that changed since the previous notice (at the "
+        "first notice: since the task started): chunk and step statuses with proof, new decisions with reasons, ids, "
+        "paths, running orchestrators and jobs. 2) Tell him in one or two lines, in his language: context size, that "
+        "the task file is updated, and the one-line prompt as text in a code block: \"Read <task file> and continue "
+        "it exactly, end to end.\" Do NOT offer or start a session card (`mcp__ccd_session__start_session` "
+        "own_initiative / offer), a fork or a hand-off: he opens the new main chat himself, and it takes over with "
+        "`board main set`. 3) Orchestrators the current task needs may still be started as usual (skill `main-mind` "
+        "section 3); then go on with his message."
+    )
+
+
+def unattended_notice(used, goal):
+    """The context-limit notice for a scheduled goal-loop run: nobody is there, so no card and no owner text."""
+    return (
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit. Unattended run (goal "
+        f"{goal}): nobody reads this chat. Finish only the step in hand, write the state into the goal file as the "
+        "skill `goal-loop` says (what was done with proof, the next step, running jobs with id or pid, log path and "
+        "ETA), and end the run; the next scheduled run continues from the goal file. No card, no session start, no "
+        "text for the owner."
+    )
 
 
 def context_tokens(path):
@@ -133,10 +222,22 @@ def main():
     if text:
         print(SHORT_LINE if seen else text)
         print(BRIEF_LINE)
+    child = board_child(data, prompt)
+    if child:
+        print(BOARD_CHILD_LINE)
     used = context_tokens(path)
     if last_notice and used < last_notice - 10_000:
         last_notice = 0  # context shrank without a compaction (/rewind): re-arm the first notice
-    if used >= CONTEXT_LIMIT and last_notice and used >= last_notice + NOTICE_STEP:
+    due = used >= CONTEXT_LIMIT and (not last_notice or used >= last_notice + NOTICE_STEP)
+    main_mind = bool(due and not child and board_lib and board_lib.is_main(data.get("session_id")))
+    goal = board_lib.unattended_goal(data, prompt) if (due and not child and not main_mind and board_lib) else None
+    if child and due:
+        print(child_notice(used, child))
+    elif main_mind:
+        print(main_notice(used, last_notice))
+    elif goal:
+        print(unattended_notice(used, goal))
+    elif used >= CONTEXT_LIMIT and last_notice and used >= last_notice + NOTICE_STEP:
         print(
             f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit (repeat; previous "
             f"notice at {last_notice // 1000}k). Owner's rule (2026-12-04): every {NOTICE_STEP // 1000}k refresh the "

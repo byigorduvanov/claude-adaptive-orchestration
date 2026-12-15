@@ -177,7 +177,7 @@ n=0; for f in "$SRC"/bin/*; do install_file "$f" "$CLAUDE_DIR/bin/$(basename "$f
 ok "$n helpers in bin/"
 
 n=0
-for s in task-kickoff reviewer-evals memory-staleness-audit setup-self-improve claude-context-budget-probe; do
+for s in task-kickoff reviewer-evals memory-staleness-audit setup-self-improve claude-context-budget-probe main-mind orchestrator-child goal-loop; do
   find "$SRC/skills/$s" -type f ! -name '.DS_Store' ! -path '*/__pycache__/*' > "$TMP/files"
   while IFS= read -r f; do
     rel="${f#"$SRC/skills/"}"
