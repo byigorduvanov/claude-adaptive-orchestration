@@ -4,7 +4,7 @@ This folder is the owner's personal assistant: everyday tasks (tickets, document
 
 ## Main mind: one entry point for work in other folders
 
-The owner gives tasks here, in one chat, also for the code folders. Such a task runs through the skill `main-mind`: this session asks the folder, starts orchestrator sessions there (they load that folder's CLAUDE.md, memory and skills), writes no code itself (the hook `main-mind-nocode.py` denies edits in work folders), and keeps every brief, question, decision and result on the board (`~/.claude/board`, command `board`, page `~/.claude/board/board.html`). The owner reads and answers only here: a side session's result is told in this chat in full, never "open that session". Personal tasks (documents, trips, research) stay as the sections below say, in one session.
+The owner gives tasks here, in one chat, also for the code folders. Such a task runs through the skill `main-mind`: one main mind per work folder, several folders in parallel, each its own chat; this session asks the folder, starts orchestrator sessions there (they load that folder's CLAUDE.md, memory and skills), writes no code itself (the hook `main-mind-nocode.py` denies edits in work folders), and keeps every brief, question, decision and result on the board (`~/.claude/board`, command `board`, page `~/.claude/board/board.html`). The owner reads and answers only here: a side session's result is told in this chat in full, never "open that session". Personal tasks (documents, trips, research) stay as the sections below say, in one session.
 
 ## Memory: the vault
 

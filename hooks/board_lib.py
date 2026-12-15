@@ -4,7 +4,8 @@ Imported by ask-gate.py, board-child.py, task-contract.py, main-mind-nocode.py a
 function returns a "nothing special" answer (None / False / "") on any error, so a broken board or transcript never
 changes what an ordinary session sees. Not a hook itself: no stdin, no output.
 
-- Main mind: `session_id` == `cc_session` in `<board root>/main.json`.
+- Main mind: `session_id` is the `cc_session` of `<board root>/main.json` (the default main) or of any folder in
+  `<board root>/mains.json` (`{"folders": {<path>: {...}}}`, one main mind per work folder, 2026-12-15).
 - Board child marker: a line `[board-child task=<slug> chunk=<id>]` on its own, valid only when
   `<board root>/tasks/<slug>/task.json` exists and the session is not the main mind.
 - Unattended run (2026-12-15): a scheduled goal-loop run has nobody to answer. Its FIRST prompt holds the line
@@ -39,13 +40,30 @@ def load_json(r, name):
 
 
 def main_cc(r=None):
+    """cc_session of the default main (main.json), or ""."""
     return str(load_json(r or root(), "main.json").get("cc_session") or "")
+
+
+def main_ccs(r=None):
+    """cc_session of every main mind: the default one and each folder's (mains.json). Empty set on any error."""
+    ids = set()
+    try:
+        r = r or root()
+        ids.add(main_cc(r))
+        folders = load_json(r, "mains.json").get("folders")
+        if isinstance(folders, dict):
+            for v in folders.values():
+                if isinstance(v, dict):
+                    ids.add(str(v.get("cc_session") or ""))
+    except Exception:
+        pass
+    ids.discard("")
+    return ids
 
 
 def is_main(sid, r=None):
     try:
-        m = main_cc(r)
-        return bool(m) and bool(sid) and str(sid) == m
+        return bool(sid) and str(sid) in main_ccs(r)
     except Exception:
         return False
 

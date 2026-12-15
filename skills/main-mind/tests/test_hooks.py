@@ -10,7 +10,6 @@ import tempfile
 import time
 import unittest
 
-# skills/main-mind/tests -> ../../../hooks: the repo's hooks/ in a clone, ~/.claude/hooks once installed
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "hooks"))
 INSTALLED = HOOKS == os.path.expanduser("~/.claude/hooks")
@@ -508,6 +507,45 @@ class Fixes20261215b(HookCase):
             time.sleep(0.05)
             lk.close()
         self.assertEqual(self.kids()[OTHER]["task"], "lk")  # with the old 0.5 s wait this registration was skipped
+
+
+class FolderMains(HookCase):
+    """A folder's main mind (mains.json) is a main mind for every hook, next to the default one (main.json)."""
+    FM = "44444444-4444-4444-8444-444444444444"
+
+    def setUp(self):
+        super().setUp()
+        self.write("mains.json", {"folders": {os.path.join(HOME, "work/hft"): {
+            "session": "local_fm", "cc_session": self.FM, "since": "2026-12-15T17:00:00+07:00"}}})
+        self.make_task("demo")
+
+    def test_nocode_applies_to_a_folder_main(self):
+        for sid in (self.FM, MAIN):
+            d = self.decision(self.run_hook(NOCODE, self.tool(sid, "Edit", {"file_path": os.path.join(HOME, "work/hft/x.go")})))
+            self.assertEqual(d and d[0], "deny", sid)
+        self.assertEqual(self.run_hook(NOCODE, self.tool(OTHER, "Edit", {"file_path": os.path.join(HOME, "work/hft/x.go")})), "")
+
+    def test_folder_main_alone_without_main_json(self):
+        os.remove(os.path.join(self.root, "main.json"))
+        d = self.decision(self.run_hook(NOCODE, self.tool(self.FM, "Edit", {"file_path": os.path.join(HOME, "work/hft/x.go")})))
+        self.assertEqual(d and d[0], "deny")
+
+    def test_folder_main_is_never_a_child(self):
+        marker = "[board-child task=demo chunk=c1]\nlook at this"
+        self.assertEqual(self.run_hook(BOARD_CHILD, self.prompt(self.FM, marker)), "")
+        self.assertNotIn("Board child", self.run_hook(TASK_CONTRACT, self.prompt(self.FM, marker)))
+        kids = self.kids()
+        kids[self.FM] = {"session": "local_fm", "task": "demo", "chunk": "c1"}
+        self.write("children.json", kids)
+        q = {"questions": [{"question": "Which account?", "header": "Acct", "options": [{"label": "x", "description": ""}]}]}
+        self.assertEqual(self.run_hook(ASK_GATE, self.tool(self.FM, "AskUserQuestion", q)), "")
+
+    def test_broken_mains_json_changes_nothing(self):
+        with open(os.path.join(self.root, "mains.json"), "w") as f:
+            f.write("{not json")
+        self.assertEqual(self.run_hook(NOCODE, self.tool(self.FM, "Edit", {"file_path": os.path.join(HOME, "work/hft/x.go")})), "")
+        d = self.decision(self.run_hook(NOCODE, self.tool(MAIN, "Edit", {"file_path": os.path.join(HOME, "work/hft/x.go")})))
+        self.assertEqual(d and d[0], "deny")
 
 
 if __name__ == "__main__":

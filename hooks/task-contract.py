@@ -93,8 +93,8 @@ def board_child(data, prompt):
         sid = str(data.get("session_id") or "")
         root = os.environ.get("BOARD_ROOT") or os.path.expanduser("~/.claude/board")
         main_cc = str(_board_json(root, "main.json").get("cc_session") or "")
-        if main_cc and sid == main_cc:
-            return None
+        if (main_cc and sid == main_cc) or (board_lib and board_lib.is_main(sid, root)):
+            return None  # the default main or a folder's main (mains.json)
         m = BOARD_MARKER.search(prompt)
         if m and os.path.isfile(os.path.join(root, "tasks", m.group(1), "task.json")):
             return m.group(1), m.group(2)
@@ -130,7 +130,7 @@ def main_notice(used, last_notice):
         "the task file is updated, and the one-line prompt as text in a code block: \"Read <task file> and continue "
         "it exactly, end to end.\" Do NOT offer or start a session card (`mcp__ccd_session__start_session` "
         "own_initiative / offer), a fork or a hand-off: he opens the new main chat himself, and it takes over with "
-        "`board main set`. 3) Orchestrators the current task needs may still be started as usual (skill `main-mind` "
+        "`board main set --folder <the work folder> --takeover`. 3) Orchestrators the current task needs may still be started as usual (skill `main-mind` "
         "section 3); then go on with his message."
     )
 

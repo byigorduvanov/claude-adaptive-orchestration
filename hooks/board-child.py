@@ -51,19 +51,26 @@ def load_children(r):
         return {}
 
 
-def main_cc(r):
-    """cc_session of the main mind from main.json, or "" when unknown."""
-    try:
-        with open(os.path.join(r, "main.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        return str(d.get("cc_session") or "") if isinstance(d, dict) else ""
-    except (OSError, ValueError):
-        return ""
+def main_ccs(r):
+    """cc_session of every main mind: main.json (the default) and each folder of mains.json; empty when unknown."""
+    ids = set()
+    for name in ("main.json", "mains.json"):
+        try:
+            with open(os.path.join(r, name), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict):
+            continue
+        entries = [d] if name == "main.json" else list((d.get("folders") or {}).values()) if isinstance(d.get("folders"), dict) else []
+        for e in entries:
+            if isinstance(e, dict) and e.get("cc_session"):
+                ids.add(str(e["cc_session"]))
+    return ids
 
 
 def is_main(r, sid):
-    m = main_cc(r)
-    return bool(m) and sid == m
+    return bool(sid) and sid in main_ccs(r)
 
 
 def task_exists(r, task):

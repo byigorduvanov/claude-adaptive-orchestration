@@ -539,5 +539,140 @@ class TestInboxChildDigestHtml(BoardCase):
             f.close()
 
 
+class TestFolderMains(BoardCase):
+    """One main mind per work folder, several folders in parallel (owner 2026-12-15)."""
+
+    def setUp(self):
+        super().setUp()
+        self.hft = os.path.join(self.root, "w", "hft")
+        self.shop = os.path.join(self.root, "w", "shop")
+        os.makedirs(os.path.join(self.hft, "sub"))
+        os.makedirs(self.shop)
+        self.ok("main", "set", "--folder", self.hft, who="local_A", cc="cc-A")
+        self.ok("main", "set", "--folder", self.shop, who="local_B", cc="cc-B")
+        self.ok("task", "new", "h1", "--title", "Sim", "--folder", os.path.join(self.hft, "sub"), "--words", "w", who="local_A")
+        self.ok("task", "new", "s1", "--title", "Pay", "--folder", self.shop, "--words", "w", who="local_B")
+        self.ok("chunk", "add", "h1", "a", "--subject", "A", who="local_A")
+        self.ok("chunk", "add", "s1", "p", "--subject", "P", who="local_B")
+
+    def test_two_mains_side_by_side(self):
+        f = json.loads(self.read("mains.json"))["folders"]
+        self.assertEqual(sorted(v["session"] for v in f.values()), ["local_A", "local_B"])
+        self.assertFalse(os.path.exists(self.path("main.json")))
+        self.assertEqual(json.loads(self.read("tasks", "h1", "task.json"))["main_session"], "local_A")  # a sub-folder
+        self.assertEqual(json.loads(self.read("tasks", "s1", "task.json"))["main_session"], "local_B")
+
+    def test_second_chat_on_a_folder_is_refused_without_takeover(self):
+        r = self.run_board("main", "set", "--folder", self.hft, who="local_C", cc="cc-C")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("local_A", r.stdout + r.stderr)
+        self.ok("main", "set", "--folder", self.hft, who="local_A", cc="cc-A2")  # the same chat again: fine
+        self.ok("main", "set", "--folder", self.hft.upper(), "--takeover", who="local_C", cc="cc-C")
+        f = json.loads(self.read("mains.json"))["folders"]
+        self.assertEqual(sorted(v["session"] for v in f.values()), ["local_B", "local_C"])  # replaced, not doubled
+
+    def test_rights_follow_the_task_folder(self):
+        self.ok("child", "register", "h1", "a", who="local_kid", cc="cc-kid")
+        self.assertEqual(self.run_board("chunk", "release", "h1", "a", who="local_B").returncode, 3)
+        self.assertEqual(self.run_board("chunk", "status", "h1", "a", "approved", who="local_B").returncode, 3)
+        self.ok("chunk", "status", "h1", "a", "approved", who="local_A")
+        self.ok("chunk", "release", "h1", "a", who="local_A")
+        self.assertIsNone(self.chunks("h1")[0]["owner"])
+
+    def test_child_finds_its_own_main(self):
+        self.ok("child", "register", "h1", "a", who="local_kid", cc="cc-kid")
+        self.assertIn("main: local_A", self.ok("main", "show", who="local_kid", cc="cc-kid"))
+        self.assertIn("main: local_B", self.ok("main", "show", "--task", "s1", who="local_kid", cc="cc-kid"))
+        both = self.ok("main", "show", who="local_x")
+        self.assertIn("main: local_A", both)
+        self.assertIn("main: local_B", both)
+
+    def test_digest_is_per_folder(self):
+        a = self.ok("digest", who="local_A")
+        self.assertIn("h1/a", a)
+        self.assertNotIn("s1/p", a)
+        b = self.ok("digest", who="local_B")
+        self.assertIn("s1/p", b)
+        self.assertNotIn("h1/a", b)
+        for out in (self.ok("digest", "--all", who="local_A"), self.ok("digest", who="local_other"),
+                    self.ok("digest", "--hook", who="local_A")):
+            self.assertIn("h1/a", out)
+            self.assertIn("s1/p", out)
+
+    def test_default_main_covers_folders_without_their_own(self):
+        self.ok("main", "set", who="local_D", cc="cc-D")  # the old single main
+        self.ok("task", "new", "o1", "--title", "Other", "--folder", os.path.join(self.root, "w", "other"), "--words", "w", who="local_D")
+        self.assertEqual(json.loads(self.read("tasks", "o1", "task.json"))["main_session"], "local_D")
+        self.ok("chunk", "add", "o1", "x", "--subject", "X", who="local_D")
+        self.ok("chunk", "status", "o1", "x", "approved", who="local_D")
+        self.assertEqual(self.run_board("chunk", "status", "h1", "a", "approved", who="local_D").returncode, 3)  # hft has its own
+        d = self.ok("digest", who="local_D")
+        self.assertIn("h1/a", d)
+        self.assertIn("o1/x", d)
+
+    def test_approve_belongs_to_the_folder_main(self):
+        brief = os.path.join(self.root, "b.md")
+        with open(brief, "w") as f:
+            f.write("brief")
+        self.ok("brief", "h1", "a", "--file", brief, who="local_kid")
+        for who in ("local_B", "local_kid", "local_other"):
+            self.assertEqual(self.run_board("approve", "h1", "a", who=who).returncode, 3, who)
+            self.assertEqual(self.run_board("approve", "h1", "--all", who=who).returncode, 3, who)
+        self.assertEqual(self.chunks("h1")[0]["status"], "briefed")
+        self.ok("approve", "h1", "a", who="local_A")
+        self.assertEqual(self.chunks("h1")[0]["status"], "approved")
+
+    def test_show_says_when_a_folder_has_no_main_of_its_own(self):
+        other = os.path.join(self.root, "w", "other")
+        os.makedirs(other)
+        self.assertIn("main: not set", self.ok("main", "show", "--folder", other, who="local_x"))
+        self.ok("main", "set", who="local_D", cc="cc-D")
+        o = self.ok("main", "show", "--folder", other, who="local_x")
+        self.assertIn("no main of its own", o)
+        self.assertIn("main: local_D", o)
+        self.assertTrue(json.loads(self.ok("main", "show", "--folder", other, "--json", who="local_x"))["default"])
+        own = self.ok("main", "show", "--folder", self.hft, who="local_x")
+        self.assertNotIn("no main of its own", own)
+        self.assertIn("main: local_A", own)
+        both = self.ok("main", "show", who="local_x")
+        for sid in ("local_A", "local_B", "local_D"):
+            self.assertIn("main: " + sid, both)
+        j = json.loads(self.ok("main", "show", "--json", who="local_x"))
+        self.assertEqual((j["session"], len(j["folders"])), ("local_D", 2))
+        self.ok("main", "clear", "--default", who="local_D")
+        self.assertFalse(os.path.exists(self.path("main.json")))
+
+    def test_nested_folder_main_owns_its_tasks(self):
+        sub_ = os.path.join(self.hft, "sub")
+        self.ok("main", "set", "--folder", sub_, who="local_S", cc="cc-S")
+        self.assertEqual(self.run_board("chunk", "status", "h1", "a", "approved", who="local_A").returncode, 3)
+        self.assertNotIn("h1/a", self.ok("digest", who="local_A"))  # the parent main no longer lists what it cannot approve
+        self.assertIn("h1/a", self.ok("digest", who="local_S"))
+
+    def test_set_needs_a_real_folder(self):
+        r = self.run_board("main", "set", "--folder", os.path.join(self.root, "w", "nope"), who="local_N", cc="cc-N")
+        self.assertEqual(r.returncode, 2)
+
+    def test_stalled_is_per_folder(self):
+        self.ok("child", "register", "h1", "a", who="local_kid", cc="cc-kid")
+        self.ok("chunk", "status", "h1", "a", "approved", who="local_A")
+        self.ok("chunk", "status", "h1", "a", "in_progress", who="local_kid")
+        self.assertIn("h1 / a", self.ok("stalled", "--minutes", "0", who="local_A"))
+        self.assertIn("nothing stalled", self.ok("stalled", "--minutes", "0", who="local_B"))
+        self.assertIn("h1 / a", self.ok("stalled", "--minutes", "0", "--all", who="local_B"))
+
+    def test_broken_mains_json_is_no_main(self):
+        with open(self.path("mains.json"), "w") as f:
+            f.write("[1, 2")
+        self.assertIn("main: not set", self.ok("main", "show", who="local_x"))
+        self.ok("digest", who="local_A")
+
+    def test_clear(self):
+        self.ok("main", "clear", "--folder", self.shop, who="local_B")
+        self.assertIn("main: not set", self.ok("main", "show", "--folder", self.shop, who="local_x"))
+        self.assertEqual(self.run_board("main", "clear", "--folder", self.shop, who="local_B").returncode, 3)
+        self.assertEqual(self.run_board("main", "clear", who="local_B").returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

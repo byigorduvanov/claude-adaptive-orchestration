@@ -27,7 +27,7 @@ End the turn with a reply of at most 5 lines. Do not build until `board roster` 
 
 ## 4. Messages
 The content is always a board line; the message only wakes. `board inbox` at every step boundary and before you report; long runs go to the background so a message is not stuck behind them.
-To send: `board send <session id> --text "…" --task <slug>`, then `SendMessage` (load with ToolSearch) with `to` = that id and the text `board: inbox N`. The main mind's id: `board main show`; another chunk's owner: `board roster <slug>`. `board inbox` prints your unread messages in full and marks them read (`--peek` leaves them unread). A wake-up that comes back "queued" is normal (the receiver is mid-turn and reads its inbox at its next step): do not resend. One message per fact; never "did you get it".
+To send: `board send <session id> --text "…" --task <slug>`, then `SendMessage` (load with ToolSearch) with `to` = that id and the text `board: inbox N`. The main mind's id: `board main show --task <slug>` (the main of your task's folder; there is one per work folder); another chunk's owner: `board roster <slug>`. `board inbox` prints your unread messages in full and marks them read (`--peek` leaves them unread). A wake-up that comes back "queued" is normal (the receiver is mid-turn and reads its inbox at its next step): do not resend. One message per fact; never "did you get it".
 
 ## 5. A question in the middle
 `board ask`. Closed by the recommendation → go on with it. Waiting → finish everything that does not depend on it, set the chunk `blocked` only when nothing is left.

@@ -134,8 +134,8 @@ def board_child(data):
                 main_cc = json.load(f).get("cc_session")
         except Exception:
             main_cc = None
-        if main_cc and str(main_cc) == str(sid):
-            return None
+        if (main_cc and str(main_cc) == str(sid)) or (board_lib and board_lib.is_main(sid, root)):
+            return None  # the default main or a folder's main (mains.json)
         with open(os.path.join(root, "children.json"), encoding="utf-8") as f:
             me = json.load(f).get(str(sid))
         return (str(me.get("task", "<slug>")), str(me.get("chunk", "<chunk>"))) if isinstance(me, dict) else None

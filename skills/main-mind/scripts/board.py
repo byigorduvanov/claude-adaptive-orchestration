@@ -261,25 +261,168 @@ def jout(obj):
 
 # ---------------------------------------------------------------- commands
 
+# ---------------------------------------------------------------- main minds (one per folder, 2026-12-15)
+# mains.json: {"folders": {<real path>: {"session", "cc_session", "since"}}}: the main mind of each work folder.
+# main.json (the single main of the first version) stays as the default: the main of every folder without its own.
+
+def norm_folder(path):
+    return os.path.realpath(os.path.expanduser(str(path))).rstrip("/") or "/"
+
+
+def _fkey(path):
+    return norm_folder(path).lower()  # this filesystem is case-insensitive
+
+
+def load_mains():
+    d = read_json(p("mains.json"), {}) or {}
+    f = d.get("folders") if isinstance(d, dict) else None
+    return {k: v for k, v in f.items() if isinstance(v, dict) and v.get("session")} if isinstance(f, dict) else {}
+
+
+def default_main():
+    m = read_json(p("main.json"), None)
+    return m if isinstance(m, dict) and m.get("session") else None
+
+
+def main_for_folder(folder):
+    """(entry, folder key or None for the default main); the deepest folder main at or above `folder` wins."""
+    if folder:
+        want = _fkey(folder)
+        best = None
+        for k, v in load_mains().items():
+            kk = _fkey(k)
+            if want == kk or want.startswith(kk.rstrip("/") + "/"):
+                if best is None or len(kk) > len(_fkey(best[1])):
+                    best = (v, k)
+        if best:
+            return best
+    return default_main(), None
+
+
+def main_for_task(slug):
+    t = read_json(os.path.join(tdir(slug), "task.json"), {}) or {}
+    return main_for_folder(t.get("folder"))[0]
+
+
+def is_main_of(sid, slug):
+    m = main_for_task(slug)
+    return bool(sid and m and m.get("session") == sid)
+
+
+def my_folders(sid):
+    """Folders this session is the main mind of; None when it is the default main (it sees everything)."""
+    if not sid:
+        return []
+    d = default_main()
+    if d and d.get("session") == sid:
+        return None
+    return [k for k, v in load_mains().items() if v.get("session") == sid]
+
+
+def in_folders(folder, folders):
+    """True when `folder` belongs to one of these folder mains: its deepest main (the one with the rights) is theirs."""
+    if folders is None:
+        return True
+    if not folder:
+        return False
+    key = main_for_folder(folder)[1]
+    return bool(key) and _fkey(key) in {_fkey(k) for k in folders}
+
+
+def _main_lines(m, folder=None):
+    if folder:
+        out("folder: %s" % folder)
+    out("main: %s" % m.get("session"))
+    out("cc_session: %s" % m.get("cc_session"))
+    out("since: %s" % m.get("since"))
+
+
 def cmd_main(a):
+    folder = norm_folder(a.folder) if getattr(a, "folder", None) else None
     if a.action == "set":
         sid = me()
         cc = my_cc()
+        entry = {"session": sid, "cc_session": cc, "since": now()}
+        if folder and not os.path.isdir(folder):
+            raise Bad("main set --folder: %s is not a folder (give the full path of the work folder)" % folder)
         with Lock():
-            write_json(p("main.json"), {"session": sid, "cc_session": cc, "since": now()})
+            if folder:
+                mains = load_mains()
+                have = next((k for k in mains if _fkey(k) == _fkey(folder)), None)
+                if have and mains[have].get("session") != sid and not a.takeover:
+                    raise Refused("folder %s already has a main mind: %s since %s. Pass --takeover only when that "
+                                  "session is gone or archived, or the owner said to take over"
+                                  % (have, mains[have].get("session"), mains[have].get("since")))
+                if have:
+                    del mains[have]
+                mains[folder] = entry
+                write_json(p("mains.json"), {"folders": mains})
+            else:
+                write_json(p("main.json"), entry)
+        if folder:
+            out("folder: %s" % folder)
         out("main: %s" % sid)
         out("cc_session: %s" % cc)
         return 0, False
-    m = read_json(p("main.json"), None)
-    if not m:
+    if a.action == "clear":
+        with Lock():
+            if folder:
+                mains = load_mains()
+                have = next((k for k in mains if _fkey(k) == _fkey(folder)), None)
+                if not have:
+                    raise Refused("folder %s has no main mind" % folder)
+                del mains[have]
+                write_json(p("mains.json"), {"folders": mains})
+                out("main cleared: %s" % have)
+            elif a.default:
+                if os.path.exists(p("main.json")):
+                    os.remove(p("main.json"))
+                out("default main cleared")
+            else:
+                raise Bad("main clear needs --folder <path> or --default")
+        return 0, False
+    # show: one main (--folder, --task, or the caller's own task when it is a child), else every main
+    one = None
+    if getattr(a, "task", None):
+        one = main_for_folder(load_task(check_name("task", a.task)).get("folder"))
+    elif folder:
+        one = main_for_folder(folder)
+    else:
+        cc = my_cc(required=False)
+        kid = (read_json(p("children.json"), {}) or {}).get(cc) if cc else None
+        if isinstance(kid, dict) and kid.get("task"):
+            t = read_json(os.path.join(tdir(str(kid["task"])), "task.json"), None)
+            if isinstance(t, dict):
+                one = main_for_folder(t.get("folder"))
+    mains = load_mains()
+    d = default_main()
+    if one is not None:
+        m, key = one
+        if not m:
+            out("main: not set")
+            return 0, False
+        asked = bool(getattr(a, "task", None) or folder)
+        if a.json:
+            jout(dict(m, folder=key) if key else (dict(m, default=True) if asked else m))
+        else:
+            if asked and not key:
+                out("no main of its own for this folder; the default main covers it:")
+            _main_lines(m, key)
+        return 0, False
+    if not d and not mains:
         out("main: not set")
         return 0, False
     if a.json:
-        jout(m)
-    else:
-        out("main: %s" % m.get("session"))
-        out("cc_session: %s" % m.get("cc_session"))
-        out("since: %s" % m.get("since"))
+        jout(dict(d or {}, folders=mains) if mains else d)
+        return 0, False
+    if d:
+        _main_lines(d)
+        if mains:
+            out("(default: the main of every folder without its own)")
+    for k in sorted(mains):
+        if d or k != sorted(mains)[0]:
+            out("")
+        _main_lines(mains[k], k)
     return 0, False
 
 
@@ -291,7 +434,7 @@ def cmd_task(a):
         with Lock():
             if os.path.exists(os.path.join(tdir(slug), "task.json")):
                 raise Refused("task %s already exists" % slug)
-            m = read_json(p("main.json"), {}) or {}
+            m = main_for_folder(a.folder)[0] or {}
             t = {"slug": slug, "title": a.title, "folder": os.path.expanduser(a.folder),
                  "owner_words": a.words, "status": "open", "created": now(),
                  "main_session": m.get("session") or me(required=False)}
@@ -398,8 +541,7 @@ def cmd_chunk(a):
             owner = c.get("owner")
             by_main = False
             if owner and owner != sid:
-                m = read_json(p("main.json"), {}) or {}
-                if not (isinstance(m, dict) and m.get("session") and m.get("session") == sid):
+                if not is_main_of(sid, slug):
                     raise Refused("chunk %s/%s is owned by %s, not you" % (slug, cid, owner))
                 by_main = True
             if owner:
@@ -425,9 +567,8 @@ def cmd_chunk(a):
             c = find_chunk(chunks, cid)
             if st == "approved" or (st == "in_progress" and c.get("status") in ("pending", "briefed")):
                 # work starts only after the brief is approved, and only the main mind approves
-                m = read_json(p("main.json"), {}) or {}
                 caller = me(required=False)
-                if not (isinstance(m, dict) and m.get("session") and m.get("session") == caller):
+                if not is_main_of(caller, slug):
                     if st == "approved":
                         raise Refused("only the main mind sets approved (`board approve`, after the owner's yes)")
                     raise Refused("chunk %s/%s is %s: it starts after `board approve` (the owner's yes on the brief)"
@@ -484,6 +625,9 @@ def cmd_approve(a):
     done = []
     with Lock():
         load_task(slug)
+        owner_main = main_for_task(slug)
+        if owner_main and owner_main.get("session") != me(required=False):
+            raise Refused("only the main mind of this task's folder approves (%s)" % owner_main.get("session"))
         chunks = load_chunks(slug)
         if a.all:
             targets = [c for c in chunks if c.get("status") == "briefed"]
@@ -802,10 +946,12 @@ def cmd_roster(a):
     return 0, False
 
 
-def stalled_rows(minutes=30):
+def stalled_rows(minutes=30, folders=None):
     cutoff = _dt.datetime.now().astimezone() - _dt.timedelta(minutes=minutes)
     res = []
     for t in open_tasks():
+        if not in_folders(t.get("folder"), folders):
+            continue
         slug = t["slug"]
         events = read_jsonl(os.path.join(tdir(slug), "events.jsonl"))
         reports = read_jsonl(os.path.join(tdir(slug), "reports.jsonl"))
@@ -825,7 +971,7 @@ def stalled_rows(minutes=30):
 
 
 def cmd_stalled(a):
-    rows = stalled_rows(a.minutes)
+    rows = stalled_rows(a.minutes, None if a.all else (my_folders(me(required=False)) or None))
     if not rows:
         out("nothing stalled")
     for t, c, last in rows:
@@ -897,8 +1043,9 @@ def answer_line(qid, slug, multi):
     return ("%s %s: <відповідь>" % (slug, qid)) if multi else ("%s: <відповідь>" % qid)
 
 
-def collect_view(events_limit):
-    tasks = open_tasks()
+def collect_view(events_limit, folders=None):
+    """`folders`: only tasks and goals in these folders (a folder main's own view); None means everything."""
+    tasks = [t for t in open_tasks() if in_folders(t.get("folder"), folders)]
     multi = len(tasks) > 1
     waiting, briefs, auto, work, events = [], [], [], [], []
     for t in tasks:
@@ -919,10 +1066,10 @@ def collect_view(events_limit):
     order = sorted(range(len(events)), key=lambda i: (parse_ts(events[i][1].get("ts", "")) or floor, i),
                    reverse=True)
     events = [events[i] for i in order]
-    goals = load_goals()
+    goals = [(s, g) for s, g in load_goals() if in_folders(g.get("folder"), folders)]
     return {"goals": goals, "goals_waiting": [(s, g) for s, g in goals if g.get("status") in GOAL_WAITING],
             "tasks": tasks, "multi": multi, "waiting": waiting, "briefs": briefs, "auto": auto,
-            "work": work, "stalled": stalled_rows(30), "events": events[:events_limit]}
+            "work": work, "stalled": stalled_rows(30, folders), "events": events[:events_limit]}
 
 
 def hhmm(ts):
@@ -989,7 +1136,9 @@ def digest_text(v):
 
 
 def cmd_digest(a):
-    v = collect_view(10)
+    # a folder main sees its own folders; the default main, any other session, --all and the hook see everything
+    mine = None if (a.hook or a.all) else my_folders(me(required=False))
+    v = collect_view(10, mine or None)
     if a.hook:
         if not v["tasks"]:
             return 0, False
@@ -1164,7 +1313,11 @@ def build_parser():
     sub.required = True
 
     s = sub.add_parser("main")
-    s.add_argument("action", choices=["set", "show"])
+    s.add_argument("action", choices=["set", "show", "clear"])
+    s.add_argument("--folder")
+    s.add_argument("--task")
+    s.add_argument("--takeover", action="store_true")
+    s.add_argument("--default", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_main)
 
@@ -1275,10 +1428,12 @@ def build_parser():
 
     s = sub.add_parser("stalled")
     s.add_argument("--minutes", type=int, default=30)
+    s.add_argument("--all", action="store_true")
     s.set_defaults(fn=cmd_stalled)
 
     s = sub.add_parser("digest")
     s.add_argument("--hook", action="store_true")
+    s.add_argument("--all", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_digest)
 

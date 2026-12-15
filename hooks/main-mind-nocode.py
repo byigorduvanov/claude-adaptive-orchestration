@@ -2,7 +2,7 @@
 """PreToolUse on Edit|Write|MultiEdit|NotebookEdit and on Bash: the main mind writes no code.
 
 Spec: ~/work/.plans/2026-12-15-single-entry-main-mind/board-spec.md, section 3. When this session's `session_id` equals
-`cc_session` in `<board root>/main.json`, a target path under `~/work/` is denied unless it is under
+`cc_session` in `<board root>/main.json` or of any folder in `mains.json` (one main mind per work folder), a target path under `~/work/` is denied unless it is under
 `~/work/Claude-AI/`, under a `.plans/` folder (`~/work/.plans/` or `~/work/<folder>/.plans/`), or is the file
 `~/work/CLAUDE.md` (compared case-insensitively, after `~`, `$HOME`, relative paths, `..` and symlinks are resolved).
 Everything else (`~/.claude/`, `/tmp`, …) and every other session is allowed.
@@ -36,13 +36,22 @@ def root():
     return os.environ.get("BOARD_ROOT") or os.path.expanduser("~/.claude/board")
 
 
-def main_session(r):
-    try:
-        with open(os.path.join(r, "main.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        return str(d.get("cc_session") or "") if isinstance(d, dict) else ""
-    except (OSError, ValueError):
-        return ""
+def main_sessions(r):
+    """cc_session of every main mind: main.json (the default) and each folder of mains.json."""
+    ids = set()
+    for name in ("main.json", "mains.json"):
+        try:
+            with open(os.path.join(r, name), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict):
+            continue
+        entries = [d] if name == "main.json" else list((d.get("folders") or {}).values()) if isinstance(d.get("folders"), dict) else []
+        for e in entries:
+            if isinstance(e, dict) and e.get("cc_session"):
+                ids.add(str(e["cc_session"]))
+    return ids
 
 
 def under(path, base):
@@ -225,7 +234,7 @@ def main():
     if not isinstance(data, dict):
         return
     sid = str(data.get("session_id") or "")
-    if not sid or sid != main_session(root()):
+    if not sid or sid not in main_sessions(root()):
         return
     inp = data.get("tool_input")
     if not isinstance(inp, dict):
