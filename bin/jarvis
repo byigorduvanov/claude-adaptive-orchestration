@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+"""jarvis on|off|status|info|open: the always-on web board (one localhost address, a menu bar switch; macOS only).
+
+The server is `board.py serve` under the launchd user agent local.claude.jarvis-board on a fixed port; "off" also
+disables the agent, so it stays off after a login. The menu bar app ~/Applications/Jarvis.app calls this file.
+"""
+import json, os, plistlib, signal, socket, subprocess, sys, time
+
+PORT = 4747
+LABEL = "local.claude.jarvis-board"
+DOMAIN = "gui/%d" % os.getuid()
+HOME = os.path.expanduser("~")
+PLIST = os.path.join(HOME, "Library/LaunchAgents", LABEL + ".plist")
+BOARD = os.path.join(HOME, ".claude/skills/main-mind/scripts/board.py")
+ROOT = os.path.join(HOME, ".claude/board")
+
+
+def ctl(*a):
+    return subprocess.run(["launchctl"] + list(a), capture_output=True, text=True)
+
+
+def loaded():
+    return ctl("print", DOMAIN + "/" + LABEL).returncode == 0
+
+
+def listening():
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+def state():
+    try:
+        with open(os.path.join(ROOT, "server.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def status():
+    if not loaded():
+        return "off"
+    return "on" if listening() and state().get("port") == PORT else "error"
+
+
+def info():
+    """One JSON line for the menu panel: the switch state and what the board holds."""
+    d = {"state": status(), "waiting": 0, "working": 0, "silent": 0, "done": 0, "next": ""}
+    r = subprocess.run(["/usr/bin/python3", BOARD, "digest", "--all", "--json"], capture_output=True, text=True)
+    try:
+        v = json.loads(r.stdout)
+    except ValueError:
+        return json.dumps(d)
+    silent = {(x["task"], x["chunk"]) for x in v["stalled"]}
+    asked = {(x["task"], x.get("chunk")) for x in v["waiting"]}
+    finals = [f for f in v.get("finals", []) if f.get("waiting")]  # one final brief per task waits for the owner
+    d["waiting"] = len(v["waiting"]) + len(finals) + len({b["task"] for b in v["briefs"]}) + len(v["goals_waiting"])
+    for w in v["work"]:
+        k = (w["task"], w["chunk"])
+        if w["status"] == "done":
+            d["done"] += 1
+        elif k in silent and k not in asked:
+            d["silent"] += 1
+        elif w["status"] == "in_progress" and k not in asked:
+            d["working"] += 1
+    if v["waiting"]:
+        d["next"] = v["waiting"][0].get("question") or ""
+    elif finals:
+        d["next"] = "Фінальний бриф: " + (finals[0].get("title") or finals[0].get("task") or "")
+    elif v["briefs"]:
+        d["next"] = "План на схвалення: " + (v["briefs"][0].get("subject") or "")
+    return json.dumps(d, ensure_ascii=False)
+
+
+def on():
+    if status() == "on":
+        return "on"
+    if loaded():
+        ctl("bootout", DOMAIN + "/" + LABEL)
+    old = state().get("pid")
+    if old:  # a server started on demand by `board open`: only one may serve the board
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(old)], capture_output=True, text=True).stdout
+        if "board.py serve" in cmd:
+            os.kill(int(old), signal.SIGTERM)
+    end = time.time() + 5
+    while listening() and time.time() < end:
+        time.sleep(0.2)
+    if listening():
+        sys.exit("порт %d зайнятий іншою програмою" % PORT)
+    os.makedirs(os.path.dirname(PLIST), exist_ok=True)
+    os.makedirs(ROOT, exist_ok=True)
+    with open(PLIST, "wb") as f:
+        plistlib.dump({
+            "Label": LABEL,
+            "ProgramArguments": ["/usr/bin/python3", BOARD, "serve", "--port", str(PORT)],
+            "EnvironmentVariables": {"BOARD_SERVER_IDLE": "315360000"},  # no idle exit
+            "RunAtLoad": True, "KeepAlive": True, "ProcessType": "Background",
+            "StandardOutPath": os.path.join(ROOT, "launchd.log"), "StandardErrorPath": os.path.join(ROOT, "launchd.log"),
+        }, f)
+    ctl("enable", DOMAIN + "/" + LABEL)
+    r = ctl("bootstrap", DOMAIN, PLIST)
+    if r.returncode != 0:
+        sys.exit("launchctl: " + (r.stderr or r.stdout).strip())
+    end = time.time() + 10
+    while time.time() < end:
+        if status() == "on":
+            return "on"
+        time.sleep(0.2)
+    sys.exit("сервіс не відповів за 10 с, дивись ~/.claude/board/launchd.log")
+
+
+def off():
+    ctl("bootout", DOMAIN + "/" + LABEL)
+    ctl("disable", DOMAIN + "/" + LABEL)
+    end = time.time() + 5
+    while (loaded() or listening()) and time.time() < end:
+        time.sleep(0.2)
+    return status()
+
+
+def open_page():
+    on()
+    r = subprocess.run(["/usr/bin/python3", BOARD, "open", "--no-browser", "--json"], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit((r.stderr or r.stdout).strip())
+    url = json.loads(r.stdout)["url"]
+    subprocess.run(["open", url], check=True)
+    return "opened http://localhost:%d" % PORT
+
+
+if sys.platform != "darwin":
+    sys.exit("jarvis is macOS only: use `board open`")
+cmds = {"on": on, "off": off, "status": status, "info": info, "open": open_page}
+if len(sys.argv) != 2 or sys.argv[1] not in cmds:
+    sys.exit("usage: jarvis on|off|status|info|open")
+print(cmds[sys.argv[1]]())
