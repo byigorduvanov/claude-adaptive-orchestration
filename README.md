@@ -11,7 +11,7 @@ and a blind A/B kit with every number published, the failures included.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-rules%20·%20hooks%20·%20agents-d97757)
 ![Hooks](https://img.shields.io/badge/hooks-16-8a63d2)
-![Tests](https://img.shields.io/badge/tests-686%20cases%20·%200%20failures-brightgreen)
+![Tests](https://img.shields.io/badge/tests-688%20cases%20·%200%20failures-brightgreen)
 ![Model calls in hooks](https://img.shields.io/badge/model%20calls%20in%20hooks-0-informational)
 
 [Why](#-why) · [Results](#-results) · [What you stop saying](#-the-things-you-stop-saying) · [How it works](#-how-it-works) · [Main mind](#-one-chat-many-orchestrators) · [Guards](#-guards-that-never-nag-you) · [Install](#-install) · [Self-improvement](#-a-setup-that-improves-itself) · [Українською](#-українською)
@@ -25,7 +25,7 @@ and a blind A/B kit with every number published, the failures included.
 <td align="center" width="25%"><h2>2×</h2>fewer confirmed defects<br>on money code<br><sub>5 vs 10, blind-graded</sub></td>
 <td align="center" width="25%"><h2>½ the time</h2>on a large feature<br>with 27% fewer tokens<br><sub>57 vs 107 min</sub></td>
 <td align="center" width="25%"><h2>−45%</h2>context before<br>the first message<br><sub>88k → 48k tokens</sub></td>
-<td align="center" width="25%"><h2>686</h2>hook test cases,<br>0 failures<br><sub>plain Python, no model calls</sub></td>
+<td align="center" width="25%"><h2>688</h2>hook test cases,<br>0 failures<br><sub>plain Python, no model calls</sub></td>
 </tr>
 </table>
 
@@ -176,12 +176,12 @@ Safety without permission prompts. Each guard answers **the session** with a rea
 
 | Guard | Stops | Lets through | Tests |
 |---|---|---|:---:|
-| [`force-push-gate`](hooks/force-push-gate.py) | `-f`, `--force`, `--mirror`, `-uf` bundles, `+refspec`, even via `ssh`, `sudo`, `timeout` | `--force-with-lease=<branch>:<sha>`; `tail -f` and commit messages that merely mention `--force` | 183 |
+| [`force-push-gate`](hooks/force-push-gate.py) | `-f`, `--force`, `--mirror`, `-uf` bundles, `+refspec`, even via `ssh`, `sudo`, `timeout` | `--force-with-lease=<branch>:<sha>`; `tail -f` and commit messages that merely mention `--force` | 185 |
 | [`delete-gate`](hooks/delete-gate.py) | `aws ec2 terminate-instances` of a protected server, or ids it cannot read (`$(…)`, `xargs`, `file://`) | any other server | 102 |
 | [`ask-gate`](hooks/ask-gate.py) | a mid-task question that already has a "(Recommended)" option | questions about deletion, force-push, teardown, money | 32 |
 | [`plan-gate`](hooks/plan-gate.py) | a second worker agent before a plan file exists | one agent, and read-only agents (search, review, verify) | 20 |
 
-All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **686 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 195 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
+All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **688 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 195 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
 
 ## <img src="assets/icons/package.svg" width="30" height="30" alt="" align="top"> What's inside
 
@@ -255,7 +255,7 @@ All 16 hooks are plain Python, make **no model call**, exit 0 on any error and h
 ├── mods/board-pane/                  # Claude Code mod: /board and a line above the prompt
 ├── benchmark/                        # blind A/B kit for two configs
 ├── install.sh                        # one-command install: backup, copy, merge hooks, run tests
-├── tests/                            # 14 files, 686 cases (force-push 183, resource ledger 143, delete 102, …)
+├── tests/                            # 14 files, 688 cases (force-push 185, resource ledger 143, delete 102, …)
 └── docs/
     ├── RESULTS.md                    # every run, with caveats and the failures
     ├── anthropic-workflow.md         # Anthropic's guidance as one per-task loop, with quotes
@@ -277,7 +277,7 @@ One command:
 curl -fsSL https://raw.githubusercontent.com/byigorduvanov/claude-adaptive-orchestration/main/install.sh | bash
 ```
 
-It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 686-case test suite. It is safe to run again:
+It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 688-case test suite. It is safe to run again:
 
 - <img src="assets/icons/archive.svg" width="20" height="20" alt="" align="absmiddle"> **Backs up first.** Every file it would change goes to `~/.claude/backups/adaptive-orchestration-<time>/`.
 - <img src="assets/icons/merge.svg" width="20" height="20" alt="" align="absmiddle"> **Merges, never overwrites.** Your settings, permissions and own hooks stay. A hook you already wired is not added twice, however its path is written, and a symlinked `settings.json` stays a symlink.
@@ -465,7 +465,7 @@ More: [docs/SOURCES.md](docs/SOURCES.md) · the setup against Anthropic's docs, 
 
 **Результати (сліпий A/B проти «ванільного» Claude Code).** На трьох задачах із грошовим кодом підтверджених дефектів удвічі менше: 2 MEDIUM + 3 LOW проти 4 MEDIUM + 6 LOW, і менше в кожній задачі. Велику фічу зроблено за 57 хв проти 107, на 27 % меншим обсягом токенів, з оцінкою 7.3 проти 5.3. Медіана розмови — 2 повідомлення замість 4. Контекст нової сесії скоротили з 88k до 48k токенів. Невдачі опубліковано теж: частка переробок помітно не впала, «команда ролей» коштувала вдвічі більше без виграшу, а кілька hook-ів відкинуто після перевірки на сотнях минулих ходів. Усе в [docs/RESULTS.md](docs/RESULTS.md).
 
-**Що всередині.** Правила `CLAUDE.md`. 16 hook-ів (без жодного виклику моделі, 686 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах. Ставиться однією командою (розділ [Install](#-install)): спершу резервна копія, потім злиття з твоїми налаштуваннями без дублів, в кінці прогін тестів.
+**Що всередині.** Правила `CLAUDE.md`. 16 hook-ів (без жодного виклику моделі, 688 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах. Ставиться однією командою (розділ [Install](#-install)): спершу резервна копія, потім злиття з твоїми налаштуваннями без дублів, в кінці прогін тестів.
 
 **Один чат замість чотирьох.** Задачу даєш в один чат, головному розуму. Він сам коду не пише: запускає оркестраторів у потрібній папці, зводить їхні брифи в один фінальний, прибирає дублі й показує суперечності, які вирішуєш ти. На живій дошці видно етапи кожного оркестратора і ключові пункти: що знайшов, вирішив, змінив, перевірив, де застряг. Злиття, у якому без пояснення зник пункт, число, назва або «не», дошка не приймає. Ця частина нова: є тести, рев'ю і один справжній запуск, але A/B-замірів ще немає.
 

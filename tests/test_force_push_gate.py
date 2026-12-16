@@ -108,6 +108,8 @@ ASK += [
     '"git" push -f',
     "git push 'origin' '-f'",
     'git push "--force" origin main',
+    'git push origin "+main"',  # PR 1, nickjavos
+    "git push -fu origin main",
     'bash -c "git push -f origin main"',
     "bash -lc 'cd r && git push --force'",
     "sh -c 'git push origin +main'",
