@@ -259,7 +259,7 @@ body.offline .hero::before{opacity:.25}
 .trow:hover{background:var(--surface-2)}
 .trow .tt{font-size:14px;line-height:20px;font-weight:500}
 .chunks{padding:4px 16px 16px 60px}
-.lanes{display:grid;grid-template-columns:16px minmax(120px,260px) 128px minmax(160px,1fr);column-gap:12px;align-items:center;position:relative}
+.lanes{display:grid;grid-template-columns:16px minmax(110px,220px) max-content minmax(120px,1fr);column-gap:12px;align-items:center;position:relative}
 .lanes .axis{height:24px;position:relative;grid-column:4}
 .lanes .axis span{position:absolute;top:2px;transform:translateX(-50%);font:400 11px/16px var(--mono);color:var(--text-3);white-space:nowrap}
 .lanes .axis span.now{color:var(--sys-text)}
@@ -379,7 +379,7 @@ body.paused .lane .live::after{animation-play-state:paused;opacity:0}
   .trow{grid-template-columns:16px 16px minmax(100px,1fr) minmax(60px,1fr) 52px;padding-left:24px}
   .trow .sc{display:none}
   .chunks{padding-left:24px}
-  .lanes{grid-template-columns:16px minmax(110px,150px) 120px minmax(120px,1fr)}
+  .lanes{grid-template-columns:16px minmax(90px,150px) max-content minmax(60px,1fr)}
   .hints{display:none}
 }
 @media (max-width:720px){
