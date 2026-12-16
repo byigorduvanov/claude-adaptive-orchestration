@@ -138,7 +138,7 @@ Safety without permission prompts. Each guard answers **the session** with a rea
 | [`ask-gate`](hooks/ask-gate.py) | a mid-task question that already has a "(Recommended)" option | questions about deletion, force-push, teardown, money | 32 |
 | [`plan-gate`](hooks/plan-gate.py) | a second worker agent before a plan file exists | one agent, and read-only agents (search, review, verify) | 20 |
 
-All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 85 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
+All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 106 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
 
 ## <img src="assets/icons/package.svg" width="30" height="30" alt="" align="top"> What's inside
 
@@ -200,7 +200,7 @@ All 16 hooks are plain Python, make **no model call**, exit 0 on any error and h
 │   ├── setup-self-improve/           # weekly: learn from sessions, update skills, archive dead ones
 │   ├── claude-context-budget-probe/  # measure the context a fresh session starts with
 │   ├── life-interview/               # one interview day: ask, write dated facts, tick the checklist
-│   ├── main-mind/                    # one main mind per work folder: board.py, the skill, 85 tests
+│   ├── main-mind/                    # one main mind per work folder: board.py, the web board (`board open`), the skill, 106 tests
 │   ├── orchestrator-child/           # how a session started by the main mind works: board only, never asks the owner
 │   └── goal-loop/                    # a long goal: intake, goal file with gates, a loop of fresh sessions, a global registry
 ├── evals/                            # reviewer runner + case format

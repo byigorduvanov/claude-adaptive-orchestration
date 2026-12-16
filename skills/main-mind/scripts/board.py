@@ -1299,6 +1299,20 @@ def cmd_html(a):
     return 0, False
 
 
+def _server():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import board_server
+    return board_server
+
+
+def cmd_open(a):
+    return _server().cmd_open(a), False
+
+
+def cmd_serve(a):
+    return _server().cmd_serve(a), False
+
+
 # ---------------------------------------------------------------- CLI
 
 class Parser(argparse.ArgumentParser):
@@ -1439,6 +1453,16 @@ def build_parser():
 
     s = sub.add_parser("html")
     s.set_defaults(fn=cmd_html)
+
+    s = sub.add_parser("open")  # the live web board (board_server.py), started on demand
+    s.add_argument("--no-browser", dest="no_browser", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_open)
+
+    s = sub.add_parser("serve")
+    s.add_argument("--foreground", action="store_true")
+    s.add_argument("--port", type=int)
+    s.set_defaults(fn=cmd_serve)
     return P
 
 
