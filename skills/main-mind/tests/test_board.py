@@ -675,5 +675,145 @@ class TestFolderMains(BoardCase):
         self.assertEqual(self.run_board("main", "clear", who="local_B").returncode, 2)
 
 
+class TestPointsAndStages(BoardCase):
+    """Key points and stages (contract 2026-12-16 board-pane-redesign, section 1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.ok("main", "set", who="local_main", cc="cc-main")
+        self.new_task()
+        self.ok("chunk", "add", "t1", "c1", "--subject", "A")
+        self.ok("child", "register", "t1", "c1", who="local_kid", cc="cc-kid")
+
+    def points(self):
+        p = self.path("tasks", "t1", "points.jsonl")
+        return self.lines("tasks", "t1", "points.jsonl") if os.path.exists(p) else []
+
+    def test_point_append_dedupe_and_limits(self):
+        before = len(self.lines("tasks", "t1", "events.jsonl"))
+        out = self.ok("point", "t1", "c1", "--kind", "found", "--text", "  знайшов   баг\nу feed  ", who="local_kid")
+        self.assertIn("point t1/c1: found", out)
+        rows = self.points()
+        self.assertEqual((rows[0]["text"], rows[0]["who"], rows[0]["chunk"]), ("знайшов баг у feed", "local_kid", "c1"))
+        self.assertIn("already there", self.ok("point", "t1", "c1", "--kind", "found", "--text", "знайшов баг у feed",
+                                               who="local_kid"))
+        self.ok("point", "t1", "c1", "--kind", "checked", "--text", "знайшов баг у feed", who="local_kid")
+        self.assertEqual(len(self.points()), 2)
+        self.assertEqual(len(self.lines("tasks", "t1", "events.jsonl")), before)  # not an event
+        self.assertEqual(self.run_board("point", "t1", "c1", "--kind", "found", "--text", "x" * 221,
+                                        who="local_kid").returncode, 2)
+        self.ok("point", "t1", "c1", "--kind", "found", "--text", "я" * 220, who="local_kid")
+        self.assertEqual(self.run_board("point", "t1", "c1", "--kind", "found", "--text", "   ", who="local_kid").returncode, 2)
+        self.assertEqual(self.run_board("point", "t1", "c1", "--kind", "idea", "--text", "x", who="local_kid").returncode, 2)
+
+    def test_point_refreshes_updated_and_owner_rules(self):
+        old = "2020-01-01T00:00:00+00:00"
+        ch = self.chunks()
+        ch[0]["updated"] = old
+        with open(self.path("tasks", "t1", "chunks.json"), "w") as f:
+            json.dump(ch, f)
+        self.ok("point", "t1", "c1", "--kind", "decided", "--text", "беру stdlib", who="local_kid")
+        self.assertNotEqual(self.chunks()[0]["updated"], old)
+        r = self.run_board("point", "t1", "c1", "--kind", "found", "--text", "чуже", who="local_other")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("owned by local_kid", r.stderr)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--set", "a|b", who="local_other").returncode, 3)
+        self.ok("point", "t1", "c1", "--kind", "found", "--text", "головний розум пише", who="local_main")
+
+    def test_point_masking(self):
+        sha = "3f2a9c1b7e4d5a6b8c9d0e1f2a3b4c5d6e7f8a9b"
+        txt = "token=abcd1234efgh5678 і ключ sk-ABCDEFGHIJKLMNOPQRSTUV, commit %s" % sha
+        self.ok("point", "t1", "c1", "--kind", "changed", "--text", txt, who="local_kid")
+        t = self.points()[0]["text"]
+        self.assertNotIn("abcd1234efgh5678", t)
+        self.assertNotIn("sk-ABCDEF", t)
+        self.assertIn("token=•••", t)
+        self.assertIn(sha, t)
+
+    def test_mask_cases(self):
+        sys.path.insert(0, os.path.dirname(BOARD))
+        import board
+        m = board.mask
+        self.assertEqual(m("password: hunter22"), "password: •••")
+        self.assertEqual(m("API_KEY=\"x9Yz8Kq\""), "API_KEY=\"•••\"")
+        self.assertNotIn("ghp_", m("use ghp_abcdefghijklmnopqrstuvwxyz0123 now"))
+        self.assertEqual(m("AKIAABCDEFGHIJKLMNOP"), "•••")
+        self.assertEqual(m("xoxb-1234567890-abcdef"), "•••")
+        self.assertEqual(m("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.sig_abc"), "jwt •••")
+        self.assertEqual(m("k -----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY----- end"), "k ••• end")
+        self.assertEqual(m("addr 0x" + "ab12" * 16), "addr •••")
+        self.assertEqual(m("blob 9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddcc11"), "blob •••")
+        self.assertEqual(m("Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg=="), "•••")
+        sha = "3f2a9c1b7e4d5a6b8c9d0e1f2a3b4c5d6e7f8a9b"
+        for keep in ("commit %s" % sha, "sha: %s" % sha, "repo@%s" % sha, "SHA %s" % sha[:12],
+                     "/Users/someone/work/.plans/2026-12-15-board-pane-redesign/live", "session 11111111-2222-4333-8444-555555555555",
+                     "затримка 180 мс, 2024-10-01, 3 %", "max_tokens 4096 і token budget", "the key is in Keychain"):
+            self.assertEqual(m(keep), keep, keep)
+        self.assertEqual(m(None), None)
+
+
+    def test_mask_review3(self):
+        sys.path.insert(0, os.path.dirname(BOARD))
+        import board
+        m = board.mask
+        self.assertEqual(m("db postgres://admin:S3cr3t@host/db"), "db postgres://•••@host/db")
+        self.assertEqual(m("Authorization: Bearer abcdEFGH1234xyz"), "Authorization: Bearer •••")
+        self.assertEqual(m("run --password hunter2 --token qwertyUIOP"), "run --password ••• --token •••")
+        self.assertEqual(m("пароль — Kx9mmQ"), "пароль — •••")
+        self.assertEqual(m("the key is Abcdefgh!"), "the key is •••!")
+        self.assertEqual(m("ключ: 12345"), "ключ: •••")
+        for keep in ("ключ збігу ламається", "токен протух", "key points", "пароль — від банку", "the key is simple"):
+            self.assertEqual(m(keep), keep, keep)
+
+    def test_points_from_20_processes(self):
+        procs = []
+        for i in range(20):
+            cmd = [sys.executable, BOARD, "point", "t1", "c1", "--kind", "found", "--text", "паралельно %d" % i,
+                   "--as", "local_kid"]
+            procs.append(subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        codes = [p.wait(timeout=60) for p in procs]
+        for p in procs:
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual(codes, [0] * 20)
+        rows = self.points()
+        self.assertEqual(sorted(r["text"] for r in rows), sorted("паралельно %d" % i for i in range(20)))
+
+    def test_stages(self):
+        st = lambda: self.chunks()[0]["stages"]
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--next", who="local_kid").returncode, 3)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--set", "one", who="local_kid").returncode, 2)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--set", "|".join("s%d" % i for i in range(10)),
+                                        who="local_kid").returncode, 2)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--set", "a|" + "b" * 61, who="local_kid").returncode, 2)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--set", "a|b", "--next", who="local_kid").returncode, 2)
+        out = self.ok("stages", "t1", "c1", "--set", "читаю код | пишу | тести", who="local_kid")
+        self.assertIn("1/3 читаю код", out)
+        s = st()
+        self.assertEqual([x["name"] for x in s], ["читаю код", "пишу", "тести"])
+        self.assertTrue(s[0]["started"])
+        self.assertIsNone(s[1]["started"])
+        self.ok("stages", "t1", "c1", "--next", who="local_kid")
+        s = st()
+        self.assertTrue(s[0]["done"] and s[1]["started"] and not s[1]["done"])
+        # a re-set keeps done stages with the same name
+        self.ok("stages", "t1", "c1", "--set", "читаю код|пишу код|тести|звіт", who="local_kid")
+        s = st()
+        self.assertEqual(s[0]["done"], self.chunks()[0]["stages"][0]["done"])
+        self.assertTrue(s[0]["done"])
+        self.assertTrue(s[1]["started"] and not s[1]["done"])
+        self.ok("stages", "t1", "c1", "--at", "4", who="local_kid")
+        s = st()
+        self.assertTrue(all(x["done"] for x in s[:3]) and not s[3]["done"] and s[3]["started"])
+        self.ok("stages", "t1", "c1", "--at", "2", who="local_kid")
+        s = st()
+        self.assertTrue(s[0]["done"] and not s[1]["done"] and s[2]["started"] is None)
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--at", "9", who="local_kid").returncode, 2)
+        self.assertIn("all done", self.ok("stages", "t1", "c1", "--done", who="local_kid"))
+        self.assertEqual(self.run_board("stages", "t1", "c1", "--next", who="local_kid").returncode, 3)
+        self.ok("report", "t1", "c1", "--status", "done", "--result", "ok", "--proof", "p", who="local_kid")
+        self.assertEqual(len(st()), 4)  # review/done leaves the stages as they are
+
+
 if __name__ == "__main__":
     unittest.main()

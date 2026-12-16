@@ -169,6 +169,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/board-points.py",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -219,6 +228,16 @@
             "type": "command",
             "command": "$HOME/.claude/hooks/rustfmt-on-edit.py",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/board-points.py",
+            "timeout": 5
           }
         ]
       }
