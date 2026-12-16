@@ -26,6 +26,7 @@ HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, ".claude", "projects")
 STATE = os.path.join(HOME, ".claude", "self-improve")
 SKIP_DIRS = ("-private-tmp", "-claude-mem", "observer-sessions")
+AGENT_ROOTS = [os.path.join(HOME, ".claude", "agents")] + glob.glob(os.path.join(HOME, "work", ".claude", "agents")) + glob.glob(os.path.join(HOME, "work", "*", ".claude", "agents"))
 SKILL_ROOTS = [os.path.join(HOME, ".claude", "skills")] + sorted(
     set(glob.glob(os.path.join(HOME, "work", "*", ".claude", "skills")) + glob.glob(os.path.join(HOME, "work", "*", "*", ".claude", "skills"))))
 SYSTEM_PREFIXES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event", "[Artifact comment", "<local-command",
@@ -146,6 +147,7 @@ def parse(path):
     last_reply = None
     calls_since_prompt, early_asks, mid_asks, agents = 0, 0, 0, 0
     edited, mid_recommended = False, 0
+    briefs = []  # Agent calls: (tool_use id, time, type, description, start of the prompt)
     mid_rec_at, restarts, reply_ts, turn_ts = [], 0, "", []
     ask_kind, denied_asks = {}, 0  # tool_use id -> (mid?, recommended?, stamp), to take back a question the ask-gate denied
     try:
@@ -198,6 +200,9 @@ def parse(path):
                         calls_since_prompt += 1
                         agents += x.get("name") == "Agent"
                         inp = x.get("input") or {}
+                        if x.get("name") == "Agent":
+                            briefs.append((x.get("id"), ts or "", str(inp.get("subagent_type") or "general-purpose"),
+                                           *(" ".join(str(inp.get(k) or "").split()) for k in ("description", "prompt"))))
                         planning = (PLANNING_PATHS.search(str(inp.get("file_path", ""))) if x.get("name") in EDITS else
                                     PLANNING_PATHS.search(str(inp.get("command", ""))) and not re.search(r"\bsed\s+-i|\bgit\s+(?:commit|apply)", str(inp.get("command", ""))))
                         edited = edited or (not planning and x.get("name") in EDITS) or (
@@ -240,7 +245,7 @@ def parse(path):
     english_replies = len(lang_at)
     no_response = sum(rp.strip().rstrip(".") == "No response requested" for rp in turns)
     return {"prompts": prompts, "turns": turns, "asks": asks, "uses": uses, "title": title, "cwd": cwd, "first": first, "last": last,
-            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "denied_asks": denied_asks, "agents": agents,
+            "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "denied_asks": denied_asks, "agents": agents, "briefs": briefs,
             "english_replies": english_replies, "no_response": no_response, "restarts": restarts,
             "hits_at": {"mid_recommended": mid_rec_at, "english_replies": [(t, "") for t in lang_at]}}
 
@@ -274,6 +279,28 @@ def installed_skills():
     return out
 
 
+def write_agents(path, calls, since, cutoff):
+    """agents.md: every agent type with its calls, types nobody called since cutoff, and the week's briefs by type."""
+    last, week = {}, {}
+    for sid, at, kind, desc, prompt in calls.values():
+        last[kind] = max(last.get(kind, ""), at[:10])
+        if at >= since:
+            week.setdefault(kind, []).append((desc, sid, prompt))
+    defined = {}
+    for root in AGENT_ROOTS:
+        for md in glob.glob(os.path.join(root, "*.md")):
+            defined[os.path.basename(md)[:-3]] = md
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("# Agent types\n\n")
+        for k in sorted(set(defined) | set(week)):
+            old = k in defined and last.get(k, "") < cutoff and dt.datetime.fromtimestamp(os.path.getmtime(defined[k])).strftime("%Y-%m-%d") < cutoff
+            f.write(f"- {k}: {len(week.get(k, []))} calls in the window; last {last.get(k) or 'never seen'}; {defined.get(k, 'built-in')}{'  UNUSED' if old else ''}\n")
+        for k in sorted(week, key=lambda k: -len(week[k])):
+            f.write(f"\n## {k}\n")
+            for desc, sid, prompt in sorted(week[k], key=lambda r: r[0].lower()):
+                f.write(f"- {desc[:80]} | {sid[:8]} | {prompt[:120]}\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=7)
@@ -298,6 +325,7 @@ def main():
     sub_paths = glob.glob(os.path.join(PROJECTS, "*", "*", "subagents", "*.jsonl"))
     oldest = min((os.path.getmtime(p) for p in all_paths), default=now.timestamp())
     last_use = {}
+    agent_calls = {}  # by tool_use id: a forked session repeats its parent's calls
     rows = []
     asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "denied_asks": 0, "agents": 0, "english_replies": 0, "no_response": 0, "restarts": 0}
     mid_sessions, lang_sessions, no_response_sessions, restart_sessions = [], [], [], []
@@ -315,6 +343,8 @@ def main():
         p = parse(path)
         if not p:
             continue
+        for call_id, *rest in p["briefs"]:
+            agent_calls.setdefault(call_id or (path, len(agent_calls)), (os.path.basename(path)[:-6], *rest))
         for s, day in p["uses"]:
             day = day or dt.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d")
             last_use[s] = max(last_use.get(s, ""), day)
@@ -375,6 +405,7 @@ def main():
 
     skills = installed_skills()
     cutoff = (now - dt.timedelta(days=a.unused_days)).strftime("%Y-%m-%d")
+    write_agents(os.path.join(a.out, "agents.md"), agent_calls, since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M"), cutoff)
     unused = []
     with open(os.path.join(a.out, "skill-usage.md"), "w", encoding="utf-8") as f:
         f.write(f"# Skill usage (history from {dt.datetime.fromtimestamp(oldest):%Y-%m-%d}; unused = no use since {cutoff})\n\n")

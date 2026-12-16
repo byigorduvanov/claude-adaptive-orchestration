@@ -47,6 +47,7 @@ The wake-up note is a bonus, not the channel (it stops after about 10 in a row a
 A report on the board is a claim. Check its proof (the command and output, the diff, the page) yourself or with a fresh `verifier` (`model: opus`, `effort: medium`); then `board chunk status <slug> <chunk> done --proof "…"`. When every chunk is done, one fresh check across chunks for contradicting assumptions, then tell the owner and `board task close`.
 
 ## 7. Stalled, failed, context end
+- The watchdog `scripts/board_watch.py` (launchd, every 5 min) notifies the owner when a chunk is quiet on the board and in its transcripts for 30 min; it wakes nobody, so when he comes with its alert, act by the next line. Its view: `board_watch.py --status`; log `~/.claude/board/watch.log`.
 - `board stalled` (your folders; `--all` for every folder): message that session once; if `list_sessions {"linked": true}` shows it failed or gone, `board chunk release` and start a successor with the same marker and "Read <its plan file> and continue it exactly".
 - An orchestrator that reports "needs successor" (context notice, 300k): same successor start.
 - Before any successor is started, run `board chunk release <slug> <chunk>` (a successor's `board child register` is refused while the old session owns the chunk); the start happens on the owner's next typed turn.

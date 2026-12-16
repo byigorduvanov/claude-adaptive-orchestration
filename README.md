@@ -11,7 +11,7 @@ and a blind A/B kit with every number published, the failures included.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-rules%20·%20hooks%20·%20agents-d97757)
 ![Hooks](https://img.shields.io/badge/hooks-12-8a63d2)
-![Tests](https://img.shields.io/badge/tests-676%20cases%20·%200%20failures-brightgreen)
+![Tests](https://img.shields.io/badge/tests-678%20cases%20·%200%20failures-brightgreen)
 ![Model calls in hooks](https://img.shields.io/badge/model%20calls%20in%20hooks-0-informational)
 
 [Why](#-why) · [Results](#-results) · [What you stop saying](#-the-things-you-stop-saying) · [How it works](#-how-it-works) · [Guards](#-guards-that-never-nag-you) · [Install](#-install) · [Self-improvement](#-a-setup-that-improves-itself) · [Українською](#-українською)
@@ -25,7 +25,7 @@ and a blind A/B kit with every number published, the failures included.
 <td align="center" width="25%"><h2>2×</h2>fewer confirmed defects<br>on money code<br><sub>5 vs 10, blind-graded</sub></td>
 <td align="center" width="25%"><h2>½ the time</h2>on a large feature<br>with 27% fewer tokens<br><sub>57 vs 107 min</sub></td>
 <td align="center" width="25%"><h2>−45%</h2>context before<br>the first message<br><sub>88k → 48k tokens</sub></td>
-<td align="center" width="25%"><h2>676</h2>hook test cases,<br>0 failures<br><sub>plain Python, no model calls</sub></td>
+<td align="center" width="25%"><h2>678</h2>hook test cases,<br>0 failures<br><sub>plain Python, no model calls</sub></td>
 </tr>
 </table>
 
@@ -138,7 +138,7 @@ Safety without permission prompts. Each guard answers **the session** with a rea
 | [`ask-gate`](hooks/ask-gate.py) | a mid-task question that already has a "(Recommended)" option | questions about deletion, force-push, teardown, money | 32 |
 | [`plan-gate`](hooks/plan-gate.py) | a second worker agent before a plan file exists | one agent, and read-only agents (search, review, verify) | 20 |
 
-All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **676 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 106 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
+All 16 hooks are plain Python, make **no model call**, exit 0 on any error and have their own tests: **678 cases, 0 failures** (`for t in tests/test_*.py; do python3 "$t"; done`), plus 117 tests of the board and its hooks (`python3 -m unittest discover -s skills/main-mind/tests -p 'test_*.py'`).
 
 ## <img src="assets/icons/package.svg" width="30" height="30" alt="" align="top"> What's inside
 
@@ -200,14 +200,14 @@ All 16 hooks are plain Python, make **no model call**, exit 0 on any error and h
 │   ├── setup-self-improve/           # weekly: learn from sessions, update skills, archive dead ones
 │   ├── claude-context-budget-probe/  # measure the context a fresh session starts with
 │   ├── life-interview/               # one interview day: ask, write dated facts, tick the checklist
-│   ├── main-mind/                    # one main mind per work folder: board.py, the web board (`board open`), the skill, 106 tests
+│   ├── main-mind/                    # one main mind per work folder: board.py, the web board (`board open`), the skill, 117 tests
 │   ├── orchestrator-child/           # how a session started by the main mind works: board only, never asks the owner
 │   └── goal-loop/                    # a long goal: intake, goal file with gates, a loop of fresh sessions, a global registry
 ├── evals/                            # reviewer runner + case format
 ├── assistant-vault/                  # template: CLAUDE.md + empty vault (index, profile, people, areas, log, sources)
 ├── benchmark/                        # blind A/B kit for two configs
 ├── install.sh                        # one-command install: backup, copy, merge hooks, run tests
-├── tests/                            # 14 files, 676 cases (force-push 183, resource ledger 143, delete 102, …)
+├── tests/                            # 14 files, 678 cases (force-push 183, resource ledger 143, delete 102, …)
 └── docs/
     ├── RESULTS.md                    # every run, with caveats and the failures
     ├── anthropic-workflow.md         # Anthropic's guidance as one per-task loop, with quotes
@@ -229,7 +229,7 @@ One command:
 curl -fsSL https://raw.githubusercontent.com/byigorduvanov/claude-adaptive-orchestration/main/install.sh | bash
 ```
 
-It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 676-case test suite. It is safe to run again:
+It installs the agents, hooks, skills and reviewer evals into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), wires the hooks into `settings.json`, and runs the 678-case test suite. It is safe to run again:
 
 - <img src="assets/icons/archive.svg" width="20" height="20" alt="" align="absmiddle"> **Backs up first.** Every file it would change goes to `~/.claude/backups/adaptive-orchestration-<time>/`.
 - <img src="assets/icons/merge.svg" width="20" height="20" alt="" align="absmiddle"> **Merges, never overwrites.** Your settings, permissions and own hooks stay. A hook you already wired is not added twice, however its path is written, and a symlinked `settings.json` stays a symlink.
@@ -350,7 +350,7 @@ A `PreToolUse` hook on `Agent`. "Big task → plan file" was easy to forget once
 <details>
 <summary><b>Smaller hooks</b>: memory health, reply language, Low Power Mode, browser tabs, rustfmt</summary>
 
-- **Main mind** ([skill](skills/main-mind/SKILL.md), [`board.py`](skills/main-mind/scripts/board.py), [`bin/board`](bin/board)): the owner gives every task for a code folder in one chat per folder (several folders run in parallel, each with its own main chat). That chat takes the role with `board main set --folder <path>`, asks which code folder, and starts one orchestrator session per independent chunk there; it writes no code itself. Briefs, questions, decisions and results are files under `~/.claude/board`, written only through `board`, so nothing lives only in a chat and a replaced main chat loses nothing. Three hooks hold it together: **[`board-child.py`](hooks/board-child.py)** tells a started session it is a board child (it never asks the owner: [`ask-gate`](hooks/ask-gate.py) denies its questions and points to `board ask`), **[`main-mind-nocode.py`](hooks/main-mind-nocode.py)** denies the main mind's edits under `~/work/` outside the assistant folder and `.plans/`, and **[`context-handoff.py`](hooks/context-handoff.py)** saves state to the task file before compaction. Without a board (`~/.claude/board/main.json`) all of them stay silent. The paths `~/work/` and `~/work/Claude-AI` (the assistant folder) are the owner's: change them in `main-mind-nocode.py` for your layout.
+- **Main mind** ([skill](skills/main-mind/SKILL.md), [`board.py`](skills/main-mind/scripts/board.py), [`bin/board`](bin/board)): the owner gives every task for a code folder in one chat per folder (several folders run in parallel, each with its own main chat). That chat takes the role with `board main set --folder <path>`, asks which code folder, and starts one orchestrator session per independent chunk there; it writes no code itself. Briefs, questions, decisions and results are files under `~/.claude/board`, written only through `board`, so nothing lives only in a chat and a replaced main chat loses nothing. Three hooks hold it together: **[`board-child.py`](hooks/board-child.py)** tells a started session it is a board child (it never asks the owner: [`ask-gate`](hooks/ask-gate.py) denies its questions and points to `board ask`), **[`main-mind-nocode.py`](hooks/main-mind-nocode.py)** denies the main mind's edits under `~/work/` outside the assistant folder and `.plans/`, and **[`context-handoff.py`](hooks/context-handoff.py)** saves state to the task file before compaction. Without a board (`~/.claude/board/main.json`) all of them stay silent. A watchdog, [`board_watch.py`](skills/main-mind/scripts/board_watch.py), runs from launchd every 5 minutes with no model call: a chunk with no board line and no transcript write for 30 minutes gives the owner one notification (it kills and wakes nobody). The paths `~/work/` and `~/work/Claude-AI` (the assistant folder) are the owner's: change them in `main-mind-nocode.py` for your layout.
 - **[`mem-health.py`](hooks/mem-health.py)** (`SessionStart`): one line when the [claude-mem](https://github.com/thedotmack/claude-mem) observer has lost its login and silently stopped saving; silent when healthy, and a known harmless warning stays silent.
 - **[`reply-language.py`](hooks/reply-language.py)** (`Stop`): when the owner wrote in Ukrainian and the closing text is English prose, asks once for it in Ukrainian; still checks after another Stop hook's block.
 - **[`heavy-wrap.py`](hooks/heavy-wrap.py)** + [`bin/heavy`](bin/heavy): on a laptop in Low Power Mode, a heavy local command (cargo/go builds, Docker tests, `make`, `pnpm build`, pytest, backtests) runs with it off, and the owner's setting comes back when the last heavy job ends, even after `exit` or a kill. Quoted text, heredocs and `ssh` commands are left alone.
@@ -414,7 +414,7 @@ More: [docs/SOURCES.md](docs/SOURCES.md) · the setup against Anthropic's docs, 
 
 **Результати (сліпий A/B проти «ванільного» Claude Code).** На трьох задачах із грошовим кодом підтверджених дефектів удвічі менше: 2 MEDIUM + 3 LOW проти 4 MEDIUM + 6 LOW, і менше в кожній задачі. Велику фічу зроблено за 57 хв проти 107, на 27 % меншим обсягом токенів, з оцінкою 7.3 проти 5.3. Медіана розмови — 2 повідомлення замість 4. Контекст нової сесії скоротили з 88k до 48k токенів. Невдачі опубліковано теж: частка переробок помітно не впала, «команда ролей» коштувала вдвічі більше без виграшу, а кілька hook-ів відкинуто після перевірки на сотнях минулих ходів. Усе в [docs/RESULTS.md](docs/RESULTS.md).
 
-**Що всередині.** Правила `CLAUDE.md`. 12 hook-ів (без жодного виклику моделі, 676 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах. Ставиться однією командою (розділ [Install](#-install)): спершу резервна копія, потім злиття з твоїми налаштуваннями без дублів, в кінці прогін тестів.
+**Що всередині.** Правила `CLAUDE.md`. 12 hook-ів (без жодного виклику моделі, 678 тест-кейсів): контракт задачі; запобіжники проти force-push без lease, видалення захищених серверів, питань посеред задачі й рою агентів без план-файлу; реєстр того, що Claude лишив запущеним на ноутбуці; перевірка, що пам'ять записується; мова відповіді. Чотири вузькі агенти, тести рецензента на реальних інцидентах, вимірювач контексту і кит для сліпого A/B на власних задачах. Ставиться однією командою (розділ [Install](#-install)): спершу резервна копія, потім злиття з твоїми налаштуваннями без дублів, в кінці прогін тестів.
 
 **Самовдосконалення.** Скіли й пам'ять веде сам Claude. Виправлення власника стає уроком у тому ж ході. Щопонеділка один прогін чистить застарілу пам'ять, а інший читає тиждень сесій, оновлює скіли, архівує мертві й звіряє сетап із документацією Anthropic. Послабити правило безпеки (гроші, видалення, force-push) сетап сам не може: це лише пропозиція власнику.
 

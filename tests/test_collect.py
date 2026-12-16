@@ -33,7 +33,7 @@ lines = [
         {"type": "tool_result", "tool_use_id": "t2", "content": "User answered: acc-2"}]}},
     {"type": "assistant", "isSidechain": False, "timestamp": now, "message": {"content": [
         {"type": "tool_use", "id": "b1", "name": "Bash", "input": {}},
-        {"type": "tool_use", "id": "b2", "name": "Agent", "input": {}},
+        {"type": "tool_use", "id": "b2", "name": "Agent", "input": {"description": "Read digests", "prompt": "Read these\nfiles"}},
         {"type": "tool_use", "id": "b3", "name": "Edit", "input": {}},
         {"type": "tool_use", "id": "t9", "name": "AskUserQuestion", "input": {"questions": [
             {"question": "352 or 384?", "options": [{"label": "352 (Recommended)"}, {"label": "384"}]}]}}]}},
@@ -113,6 +113,16 @@ lang_hook = os.path.join(home, ".claude", "hooks", "reply-language.py")
 open(lang_hook, "w").write("#")
 os.utime(lang_hook, (time.time() - 3600, time.time() - 3600))
 
+for name, age_days in (("dead-agent", 90), ("new-agent", 0)):
+    p = os.path.join(home, ".claude", "agents", name + ".md")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write("---\nname: x\n---\n")
+    os.utime(p, (time.time() - age_days * 86400,) * 2)
+# a forked session repeats its parent's Agent call: one call
+write(os.path.join(home, ".claude", "projects", "-private-var-folders-x-T-tmp-fork"), "fork", "/private/var/folders/x/T/tmp.f", [])
+with open(os.path.join(home, ".claude", "projects", "-private-var-folders-x-T-tmp-fork", "fork.jsonl"), "w") as f:
+    f.write(json.dumps(lines[3]) + "\n")
+
 out = os.path.join(home, "out")
 r = subprocess.run([sys.executable, SCRIPT, "--days", "7", "--out", out], capture_output=True, text=True, env=dict(os.environ, HOME=home))
 check(r.returncode == 0, f"exit {r.returncode} {r.stderr[-300:]}")
@@ -137,5 +147,9 @@ check(summary.get("mid_recommended_after_hook") == [], f"mid_recommended_after_h
 check(len(summary.get("english_replies_after_hook") or []) == 2,
       f"english_replies_after_hook {summary.get('english_replies_after_hook')} (reply-language installed an hour before both hits: both count)")
 check("/Users/me/work/Claude-AI" in open(os.path.join(out, "sessions.md")).read(), "Cyrillic look-alike letter in a folder name folded to Latin")
-print(f"collect: 17 checks, {failures} failed")
+ag = open(os.path.join(out, "agents.md")).read()
+check("general-purpose: 1 calls" in ag and "Read digests | " in ag and "| Read these files" in ag, f"agent briefs, a fork counted once: {ag}")
+check([l for l in ag.splitlines() if l.endswith("UNUSED")] and "dead-agent" in [l for l in ag.splitlines() if l.endswith("UNUSED")][0]
+      and ag.count("UNUSED") == 1, f"only the old uncalled agent type is UNUSED: {ag}")
+print(f"collect: 19 checks, {failures} failed")
 sys.exit(1 if failures else 0)
