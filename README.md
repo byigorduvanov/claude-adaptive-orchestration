@@ -158,9 +158,8 @@ Work that splits into truly independent parts used to mean watching three or fou
 | A chat is closed or full | Nothing lives only in a chat: a new main chat takes the folder over and reads the board |
 
 <p align="center">
-  <img src="assets/screens/board-work.png" width="620" alt="The course of work: stages of each orchestrator on the left, what it found, decided, changed, checked or got stuck on at the right">
-  &nbsp;
-  <img src="assets/screens/menu-panel.png" width="240" alt="The Jarvis menu bar panel: a switch, counters and a button that opens the board">
+  <img src="assets/screens/board-work.png" width="560" alt="The course of work: stages of each orchestrator on the left, what it found, decided, changed, checked or got stuck on at the right">
+  <img src="assets/screens/menu-panel.png" width="215" alt="The Jarvis menu bar panel: a switch, counters and a button that opens the board">
   <br><sub>Left: the course of work, key points only, no tool calls. Right: the optional macOS menu bar switch.</sub>
 </p>
 
