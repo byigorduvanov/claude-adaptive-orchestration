@@ -26,7 +26,7 @@ const MAX_EVENTS = 15
 // from this many body columns a docked pane also gets the two-column layout
 const WIDE_COLUMNS = 100
 const EXAMPLE_TASK =
-  'Задача для hft: зроби симулятор затримок для арбітражу і покажи результат на сторінці.'
+  'Задача для trading: зроби симулятор затримок для арбітражу і покажи результат на сторінці.'
 
 // The pane paints its own light look (owner 2026-12-15: the dark one was rejected, "біла тема най буде").
 // Every text colour below is at least 4.5:1 on PAGE, PANEL and RAISED (light palette, 0.3.2).
@@ -69,12 +69,12 @@ export const SCALE: { roomy: Scale; tight: Scale } = {
 // the small gap between a bar's segments: a step name, drawn ~4 px on desktop, one cell on the terminal
 const SEG_GAP = 'xs' as const
 
-// hft first, then the rest by a stable hash of the folder's base name
+// trading first, then the rest by a stable hash of the folder's base name
 const FOLDER_COLORS = ['#1D5FD0', '#6B46D9', '#0B7F74', '#C2410C', '#BE185D'] as const
 
 export function folderColor(name: string): string {
   const n = name.trim().toLowerCase()
-  if (n === 'hft') return FOLDER_COLORS[0]
+  if (n === 'trading') return FOLDER_COLORS[0]
   let h = 0
   for (const ch of n) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
   return FOLDER_COLORS[1 + (h % 4)] ?? FOLDER_COLORS[1]

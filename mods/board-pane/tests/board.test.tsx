@@ -40,7 +40,7 @@ const EMPTY = {
   events: [],
 }
 
-// The plan's sample: hft "Симулятор" (one done, two working, one silent 41 min), shop "Оплата"
+// The plan's sample: trading "Симулятор" (one done, two working, one silent 41 min), shop "Оплата"
 // (two briefs, one pending), one question taker/maker, two auto-closed, goal video-100 50/100.
 const SAMPLE = {
   waiting: [
@@ -75,7 +75,7 @@ const SAMPLE = {
     { task: 'pay', chunk: 'tests', subject: 'Тести', status: 'pending', owner: null, updated: at('18:40') },
   ],
   goals: [
-    { slug: 'video-100', folder: '/Users/x/work/hft', status: 'running', stage: '2/4', progress: '50/100', cadence: 'nightly', updated: '2026-12-15 01:00' },
+    { slug: 'video-100', folder: '/Users/x/work/trading', status: 'running', stage: '2/4', progress: '50/100', cadence: 'nightly', updated: '2026-12-15 01:00' },
   ],
   goals_waiting: [],
   stalled: [{ task: 'sim', chunk: 'match', owner: 'd' }],
@@ -86,7 +86,7 @@ const SAMPLE = {
   ],
 }
 const SAMPLE_TASKS = [
-  { slug: 'sim', title: 'Симулятор', folder: '/Users/x/work/hft', status: 'open' },
+  { slug: 'sim', title: 'Симулятор', folder: '/Users/x/work/trading', status: 'open' },
   { slug: 'pay', title: 'Оплата', folder: '/Users/x/work/shop', status: 'open' },
 ]
 
@@ -155,7 +155,7 @@ test('empty board: one card, the example button fills the prompt, no group headi
   const ui = await $.ui.mount(pane('desktop'))
   await ui.press({ key: 'example' })
   expect(filled).toHaveLength(1)
-  expect(filled[0]).toMatch(/^Задача для hft: /)
+  expect(filled[0]).toMatch(/^Задача для trading: /)
   await ui.unmount()
 })
 
@@ -186,7 +186,7 @@ test('wide board: verdict, four counters, waiting cards by age, lanes with bars 
     expect(await ui.find({ type: 'Text', text: 'чекає 12 хв' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'чекає 5 хв' })).toBeDefined()
     // folder chips in the folder's colour
-    const tradingChips = await ui.findAll({ type: 'Text', text: ' hft ' })
+    const tradingChips = await ui.findAll({ type: 'Text', text: ' trading ' })
     expect(tradingChips.length).toBeGreaterThan(0)
     expect(tradingChips[0]?.props.color).toBe('#1D5FD0')
     // recommended option first, marked by a symbol and a word
@@ -199,7 +199,7 @@ test('wide board: verdict, four counters, waiting cards by age, lanes with bars 
     expect(await ui.find({ type: 'Text', text: /порівняти з живими угодами/ })).toBeUndefined()
     // 4. lanes per folder with a segmented bar and state words
     expect(await ui.find({ type: 'Text', text: 'Робота по папках' })).toBeDefined()
-    expect((await ui.find({ type: 'Text', text: '▌hft' }))?.props.color).toBe('#1D5FD0')
+    expect((await ui.find({ type: 'Text', text: '▌trading' }))?.props.color).toBe('#1D5FD0')
     expect(await ui.find({ type: 'Text', text: '▌shop' })).toBeDefined()
     for (const state of ['✓ готово', '● працює 9 хв', '▲ чекає тебе', '■ мовчить 41 хв', '○ не почато']) {
       expect(await ui.find({ type: 'Text', text: state })).toBeDefined()
@@ -232,7 +232,7 @@ test('wide board: verdict, four counters, waiting cards by age, lanes with bars 
       const box = await ui.find({ key: k })
       expect([k, box?.props.paddingX, box?.props.paddingY]).toEqual([k, sp.PAD_X, sp.PAD_Y])
     }
-    for (const f of ['hft', 'shop']) {
+    for (const f of ['trading', 'shop']) {
       const lb = await ui.find({ key: `lane-body-${f}` })
       expect([lb?.props.paddingLeft, lb?.props.paddingRight, lb?.props.paddingY]).toEqual([sp.PAD_X - 1, sp.PAD_X, sp.PAD_Y])
       expect((await ui.find({ key: `lane-${f}` }))?.props.borderStyle).toBe('round')
@@ -251,7 +251,7 @@ test('wide board: verdict, four counters, waiting cards by age, lanes with bars 
     expect((await ui.find({ key: 'own-sim-Q1' }))?.props.label).toBe('своя відповідь')
     // long goals under the lanes
     expect(await ui.find({ type: 'Text', text: 'Довгі цілі' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'hft · етап 2/4 · щоночі' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'trading · етап 2/4 · щоночі' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'прогрес 50 з 100 · 50%' })).toBeDefined()
     expect(await ui.find({ key: 'gbar-video-100' })).toBeDefined()
     // 5. bottom collapsed
@@ -332,7 +332,7 @@ test('narrow dock: one column, same order, same colours; widget is a glance', as
     const pos = order.map(t => all.indexOf(t))
     expect(pos.every(p => p >= 0)).toBe(true)
     expect([...pos].sort((a, b) => a - b)).toEqual(pos)
-    expect((await ui.find({ type: 'Text', text: '▌hft' }))?.props.color).toBe('#1D5FD0')
+    expect((await ui.find({ type: 'Text', text: '▌trading' }))?.props.color).toBe('#1D5FD0')
     expect((await ui.find({ key: 'n-wait' }))?.text).toBe('2▲ Чекає на тебе')
     await ui.unmount()
   }
@@ -365,7 +365,7 @@ test('nothing waiting: verdict says so, counters still drawn', async ($, on) => 
     expect(await ui.find({ type: 'Text', text: '✓ Нічого не чекає' })).toBeDefined()
     expect((await ui.find({ key: 'n-wait' }))?.text).toBe('0▲ Чекає на тебе')
     expect(await ui.find({ type: 'Text', text: /^ ▲ Питання $/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: '▌hft' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '▌trading' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Довгі цілі' })).toBeUndefined()
     await ui.unmount()
   }
@@ -396,7 +396,7 @@ test('break cases: 0 chunks, 6 options, long text, folder with spaces, 3 folders
   }
   const tasks = [
     { slug: 'a', title: 'Нова задача без частин', folder: '/Users/x/work/my shop', status: 'open' },
-    { slug: 'b', title: 'Друга', folder: '/Users/x/work/hft', status: 'open' },
+    { slug: 'b', title: 'Друга', folder: '/Users/x/work/trading', status: 'open' },
     { slug: 'c', title: 'Третя', folder: '/Users/x/work/web/', status: 'open' },
   ]
   const filled = engine(on, { current: { digest, tasks } })
@@ -425,7 +425,7 @@ test('break cases: 0 chunks, 6 options, long text, folder with spaces, 3 folders
       const q = await ui.find({ type: 'Text', text: /чи брати реальні записи стакана\?$/ })
       expect(q?.props.wrap).toBe('wrap')
       // 3 lanes, one with a space in its name; a task with no chunks says so
-      for (const f of ['▌my shop', '▌hft', '▌web']) expect(await ui.find({ type: 'Text', text: f })).toBeDefined()
+      for (const f of ['▌my shop', '▌trading', '▌web']) expect(await ui.find({ type: 'Text', text: f })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: '○ Частин ще немає: головна сесія пише план.' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: '✕ не вдалося' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: '● працює' })).toBeDefined()
@@ -501,7 +501,7 @@ test('another folder: no refresh until /board, which opens the web board, not th
     }
   })
 
-  await $.session.start({ cwd: '/Users/x/work/hft', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/Users/x/work/trading', surface: 'desktop', isInteractive: true })
   await clock.advance(30_000)
   expect(runs).toBe(0)
   expect(opens).toHaveLength(0)
@@ -533,7 +533,7 @@ test('/board when the web board cannot open: says why and falls back to the full
       ? { exitCode: 3, stdout: '', stderr: 'refused: сервер дошки не запустився', isStdoutTruncated: false, isStderrTruncated: false }
       : { exitCode: 0, stdout: JSON.stringify(e.argv.includes('digest') ? EMPTY : []), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
-  await $.session.start({ cwd: '/Users/x/work/hft', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/Users/x/work/trading', surface: 'desktop', isInteractive: true })
   const r = await $.command.run({
     command: 'board',
     args: '',
@@ -578,7 +578,7 @@ test('/board where neither the web board nor the pane can be shown says why', as
       ? { exitCode: 2, stdout: '', stderr: 'error: no browser', isStdoutTruncated: false, isStderrTruncated: false }
       : { exitCode: 0, stdout: JSON.stringify(EMPTY), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
-  await $.session.start({ cwd: '/Users/x/work/hft', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/Users/x/work/trading', surface: 'desktop', isInteractive: true })
   const r = await $.command.run({
     command: 'board',
     args: '',
@@ -592,8 +592,8 @@ test('/board where neither the web board nor the pane can be shown says why', as
 
 // Captured from `board digest --all --json` and `board task list --json` on a throwaway BOARD_ROOT
 // filled by /tmp/board-pane-sample/make.sh (board.py with the `updated` field), 2026-12-15.
-const REAL_DIGEST = {"waiting": [{"id": "Q1", "ts": "2026-12-15T18:18:56+07:00", "chunk": "load", "from": "local_load", "question": "Який тип ордерів моделювати?", "context": "", "options": ["taker", "maker"], "recommended": "taker", "why": "як у живій торгівлі", "gate": true, "status": "waiting-owner", "answer": null, "answered_ts": null, "reviewed": false, "task": "sim"}], "briefs": [{"task": "pay", "chunk": "api", "subject": "Платіжний API"}, {"task": "pay", "chunk": "ui", "subject": "Екран оплати"}], "auto_closed": [{"id": "Q2", "ts": "2026-12-15T18:18:56+07:00", "chunk": "core", "from": "local_core", "question": "Якою мовою писати ядро?", "context": "", "options": ["Go", "Rust"], "recommended": "Go", "why": "як у trading-core", "gate": false, "status": "auto-closed", "answer": "Go", "answered_ts": "2026-12-15T18:18:56+07:00", "reviewed": false, "task": "sim"}, {"id": "Q3", "ts": "2026-12-15T18:18:57+07:00", "chunk": "core", "from": "local_core", "question": "Крок часу?", "context": "", "options": ["1 мс", "10 мс"], "recommended": "1 мс", "why": "точніше", "gate": false, "status": "auto-closed", "answer": "1 мс", "answered_ts": "2026-12-15T18:18:57+07:00", "reviewed": false, "task": "sim"}], "work": [{"task": "pay", "chunk": "api", "subject": "Платіжний API", "status": "briefed", "owner": null, "updated": "2026-12-15T18:18:56+07:00"}, {"task": "pay", "chunk": "ui", "subject": "Екран оплати", "status": "briefed", "owner": null, "updated": "2026-12-15T18:18:56+07:00"}, {"task": "pay", "chunk": "tests", "subject": "Тести", "status": "pending", "owner": null, "updated": "2026-12-15T18:18:54+07:00"}, {"task": "sim", "chunk": "research", "subject": "Дослідження", "status": "done", "owner": "local_research", "updated": "2026-12-15T18:18:56+07:00"}, {"task": "sim", "chunk": "core", "subject": "Ядро симулятора", "status": "approved", "owner": "local_core", "updated": "2026-12-15T18:18:55+07:00"}, {"task": "sim", "chunk": "load", "subject": "Завантаження даних", "status": "approved", "owner": "local_load", "updated": "2026-12-15T18:18:56+07:00"}, {"task": "sim", "chunk": "match", "subject": "Звірка з угодами", "status": "approved", "owner": "local_match", "updated": "2026-12-15T18:18:56+07:00"}], "goals": [{"folder": "/Users/x/work/hft", "goal_file": "/x/g.md", "status": "running", "stage": "2/4", "progress": "50/100", "cadence": "nightly", "updated": "2026-12-15 01:00", "slug": "video-100"}], "goals_waiting": [], "stalled": [], "events": [{"ts": "2026-12-15T18:18:57+07:00", "who": "local_core", "kind": "ask", "text": "Q3 auto-closed (core): Крок часу?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_core", "kind": "ask", "text": "Q2 auto-closed (core): Якою мовою писати ядро?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_load", "kind": "ask", "text": "Q1 waiting-owner (load): Який тип ордерів моделювати?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_research", "kind": "status", "text": "chunk research → done: notes.md", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_match", "kind": "claim", "text": "chunk match claimed by local_match", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "approve", "text": "brief for chunk match approved", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk match written", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_load", "kind": "claim", "text": "chunk load claimed by local_load", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk ui written", "task": "pay"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk api written", "task": "pay"}]}
-const REAL_TASKS = [{"slug": "pay", "title": "Оплата", "folder": "/Users/x/work/shop", "owner_words": "pay", "status": "open", "created": "2026-12-15T18:18:52+07:00", "main_session": "local_main"}, {"slug": "sim", "title": "Симулятор", "folder": "/Users/x/work/hft", "owner_words": "sim", "status": "open", "created": "2026-12-15T18:18:52+07:00", "main_session": "local_main"}]
+const REAL_DIGEST = {"waiting": [{"id": "Q1", "ts": "2026-12-15T18:18:56+07:00", "chunk": "load", "from": "local_load", "question": "Який тип ордерів моделювати?", "context": "", "options": ["taker", "maker"], "recommended": "taker", "why": "як у живій торгівлі", "gate": true, "status": "waiting-owner", "answer": null, "answered_ts": null, "reviewed": false, "task": "sim"}], "briefs": [{"task": "pay", "chunk": "api", "subject": "Платіжний API"}, {"task": "pay", "chunk": "ui", "subject": "Екран оплати"}], "auto_closed": [{"id": "Q2", "ts": "2026-12-15T18:18:56+07:00", "chunk": "core", "from": "local_core", "question": "Якою мовою писати ядро?", "context": "", "options": ["Go", "Rust"], "recommended": "Go", "why": "як у trading-core", "gate": false, "status": "auto-closed", "answer": "Go", "answered_ts": "2026-12-15T18:18:56+07:00", "reviewed": false, "task": "sim"}, {"id": "Q3", "ts": "2026-12-15T18:18:57+07:00", "chunk": "core", "from": "local_core", "question": "Крок часу?", "context": "", "options": ["1 мс", "10 мс"], "recommended": "1 мс", "why": "точніше", "gate": false, "status": "auto-closed", "answer": "1 мс", "answered_ts": "2026-12-15T18:18:57+07:00", "reviewed": false, "task": "sim"}], "work": [{"task": "pay", "chunk": "api", "subject": "Платіжний API", "status": "briefed", "owner": null, "updated": "2026-12-15T18:18:56+07:00"}, {"task": "pay", "chunk": "ui", "subject": "Екран оплати", "status": "briefed", "owner": null, "updated": "2026-12-15T18:18:56+07:00"}, {"task": "pay", "chunk": "tests", "subject": "Тести", "status": "pending", "owner": null, "updated": "2026-12-15T18:18:54+07:00"}, {"task": "sim", "chunk": "research", "subject": "Дослідження", "status": "done", "owner": "local_research", "updated": "2026-12-15T18:18:56+07:00"}, {"task": "sim", "chunk": "core", "subject": "Ядро симулятора", "status": "approved", "owner": "local_core", "updated": "2026-12-15T18:18:55+07:00"}, {"task": "sim", "chunk": "load", "subject": "Завантаження даних", "status": "approved", "owner": "local_load", "updated": "2026-12-15T18:18:56+07:00"}, {"task": "sim", "chunk": "match", "subject": "Звірка з угодами", "status": "approved", "owner": "local_match", "updated": "2026-12-15T18:18:56+07:00"}], "goals": [{"folder": "/Users/x/work/trading", "goal_file": "/x/g.md", "status": "running", "stage": "2/4", "progress": "50/100", "cadence": "nightly", "updated": "2026-12-15 01:00", "slug": "video-100"}], "goals_waiting": [], "stalled": [], "events": [{"ts": "2026-12-15T18:18:57+07:00", "who": "local_core", "kind": "ask", "text": "Q3 auto-closed (core): Крок часу?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_core", "kind": "ask", "text": "Q2 auto-closed (core): Якою мовою писати ядро?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_load", "kind": "ask", "text": "Q1 waiting-owner (load): Який тип ордерів моделювати?", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_research", "kind": "status", "text": "chunk research → done: notes.md", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_match", "kind": "claim", "text": "chunk match claimed by local_match", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "approve", "text": "brief for chunk match approved", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk match written", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_load", "kind": "claim", "text": "chunk load claimed by local_load", "task": "sim"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk ui written", "task": "pay"}, {"ts": "2026-12-15T18:18:56+07:00", "who": "local_main", "kind": "brief", "text": "brief for chunk api written", "task": "pay"}]}
+const REAL_TASKS = [{"slug": "pay", "title": "Оплата", "folder": "/Users/x/work/shop", "owner_words": "pay", "status": "open", "created": "2026-12-15T18:18:52+07:00", "main_session": "local_main"}, {"slug": "sim", "title": "Симулятор", "folder": "/Users/x/work/trading", "owner_words": "sim", "status": "open", "created": "2026-12-15T18:18:52+07:00", "main_session": "local_main"}]
 
 test('real board.py output renders every block on both surfaces', async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-12-15T18:30:00+07:00') })
@@ -606,7 +606,7 @@ test('real board.py output renders every block on both surfaces', async ($, on) 
       expect(await ui.find({ type: 'Text', text: /^▲ 2 чекають на тебе · відповісти 1 · схвалити 1 · найдовше 11 хв$/ })).toBeDefined()
       expect(await ui.find({ key: 'n-wait' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: 'Q1. Який тип ордерів моделювати?' })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: '▌hft' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: '▌trading' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: '▌shop' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: 'video-100' })).toBeDefined()
       expect((await ui.find({ key: 'handled' }))?.props.label).toBe('Вирішено без тебе: 2 · переглянути ▾')
