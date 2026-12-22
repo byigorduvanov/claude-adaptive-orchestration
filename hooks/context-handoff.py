@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Compaction guard: what to keep when a conversation is compacted, and where to find what was dropped.
 
-The reminder to move work to a new session past ~300k tokens is NOT here: task-contract.py has done that on
-owner prompts since 2026-11-28 (TASK_CONTRACT_CONTEXT_LIMIT). This hook only covers compaction, which
-autoCompactWindow 600000 in settings.json (owner kept it over Anthropic's 400k default, 2026-12-04) makes the safety
-net for long plans run while the owner is away
-(owner, 2026-12-03: such a plan must never be interrupted because of context size).
+The reminder to save the state past ~300k tokens is NOT here: task-contract.py does that on owner prompts
+(TASK_CONTRACT_CONTEXT_LIMIT). This hook only covers compaction, which autoCompactWindow 400000 in settings.json
+makes the only context limit (owner 2026-12-22).
 
 Modes (hook_event_name):
 - PreCompact (manual /compact or auto-compact): stdout becomes instructions for the summary: keep the
   owner's requests, decisions, ids, numbers and file paths verbatim.
-- SessionStart, source "compact": adds where the full pre-compaction conversation is (the same transcript
+- SessionStart, source "compact" (not registered since 2026-12-16: state-keeper.py does it with exact files): adds where the full pre-compaction conversation is (the same transcript
   file) and to re-read the task file before continuing.
 Always exits 0; any error means silence.
 """

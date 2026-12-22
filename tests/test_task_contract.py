@@ -54,7 +54,7 @@ for prompt, path, expected, *limit in CTX:
     if limit:
         env["TASK_CONTRACT_CONTEXT_LIMIT"] = limit[0]
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": prompt, "transcript_path": path}), capture_output=True, text=True, env=env)
-    got = "new session" in r.stdout and "Context is" in r.stdout
+    got = "Offer no new chat" in r.stdout and "Context is" in r.stdout and "start_session" not in r.stdout  # save and go on (2026-12-22)
     if r.returncode != 0 or got != expected:
         failures += 1
         print("FAIL context", prompt, path, "exit", r.returncode, repr(r.stdout[-80:]))

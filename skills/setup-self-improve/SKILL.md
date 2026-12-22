@@ -1,6 +1,6 @@
 ---
 name: setup-self-improve
-description: "Weekly self-improvement of the Claude Code setup from the week's transcripts: new/updated skills, dead skills and conflicting rules, Anthropic docs re-check, public repo sync. Use for the Monday run, \"покращ мій сетап\", \"що ти навчився за тиждень\", \"які скіли мертві\", \"почисти скіли і правила\"."
+description: "Use for the Monday run, \"покращ мій сетап\", \"що ти навчився за тиждень\", \"які скіли мертві\", \"почисти скіли і правила\". Weekly self-improvement of the Claude Code setup from the week's transcripts: skills, conflicting rules, Anthropic docs re-check, public repo sync."
 ---
 
 # Setup self-improve (weekly)
@@ -39,7 +39,7 @@ One `general-purpose` agent per batch line of `batches.txt` (`model: sonnet`, `e
 > 2. **Repeated procedures** — the same multi-step procedure done in two or more sessions with no skill used for it, or a skill used but the owner still had to steer it.
 > 3. **Questions asked twice** — Claude asked the owner something the owner had already answered in an earlier session or that was in memory.
 > 4. **Rules that misfired** — a rule or hook that got in the way, produced noise, or was ignored when it mattered.
-> Return at most 25 lines: one line per finding, `kind | digest | quote | what to change (skill/memory/rule + file)`. No findings: say "none" per kind.
+> Return every finding, one line each, no prose around them: `kind | digest | quote | what to change (skill/memory/rule + file)`. No findings: say "none" per kind.
 
 Before the first reader, write the plan file (`.plans/<date>-setup-self-improve.md`, per the global CLAUDE.md) in a message of its own: `plan-gate.py` denies worker agents after the first until this session has written one, and a plan written in the same message as an Agent call is not in the transcript yet (2026-12-07: the 8th reader was denied twice). Put the merged batch lists in files and give each reader its file, not the paths inline.
 
@@ -59,7 +59,7 @@ For each confirmed finding, pick one:
 - **New skill** for a repeated procedure with no home (project scope for repo knowledge, personal scope for cross-project habits). Max 5 per run.
 - **New agent type** (`~/.claude/agents/`, or the project's `.claude/agents/`) when `agents.md` shows the same kind of brief given to `general-purpose` 5+ times in 2+ sessions and it needs its own tool limits or a fresh context; otherwise it is a skill. Max 1 per run, `model` and `effort` by the global tiers, short `description`. A type marked `UNUSED` there → a proposal to remove it.
 - **Memory note** (feedback type, with **Why:** and **How to apply:**) for a preference or correction that is not a procedure — in the project's memory dir, or in `~/assistant/vault` for personal facts.
-- **Global rule** → a proposal only: write the exact diff into the report.
+- **Global rule** → a non-safety line: apply it after the reviewer pass in Guards, the diff in the report. A safety rule, a deletion or a disable: a proposal only, with the exact diff.
 
 Then the dead-weight pass:
 - `skill-usage.md` lines marked `UNUSED`, and skills whose `expires:` date has passed → archive them (move, as above), except skills the owner runs by hand on a schedule, and infrastructure skills that other runs depend on even when idle: `goal-loop`, `web-research-access` (owner asked for both on 2026-12-14), `main-mind`, `orchestrator-child`. Archived skills can come back with a plain `mv`.
@@ -80,7 +80,7 @@ cd <this repo> && python3 tests/test_task_contract.py && python3 tests/test_self
 python3 ~/.claude/skills/memory-staleness-audit/scripts/memory_lint.py ~/.claude/projects/<main-project-key>/memory
 ```
 
-Install hooks with `install -m 755 <repo>/hooks/<name>.py ~/.claude/hooks/` (never `cp -p` from a 644 file: 2026-11-28 three hooks lost the exec bit and were silently off) and run `tests/test_hook_modes.py`, which executes each hook directly as settings.json does. Then sync the public repo: copy changed hooks and published skills, scan for private names (hosts, accounts, workspace and project names, emails, IPs) with `git diff` + grep before committing, commit by pathspec, push `main`, and compare `git rev-parse HEAD` with `git ls-remote origin main`. Never publish transcripts, digests, eval cases or memory notes.
+The live files are the truth: a hook or skill that differs from the repo without an edit of this run goes live → repo (with its test), never the other way. Install a hook you edited in the repo this run with `install -m 755 <repo>/hooks/<name>.py ~/.claude/hooks/` (never `cp -p` from a 644 file: 2026-11-28 three hooks lost the exec bit and were silently off) and run `tests/test_hook_modes.py`, which executes each hook directly as settings.json does. Then sync the public repo: copy changed hooks and published skills, scan for private names (hosts, accounts, workspace and project names, emails, IPs) with `git diff` + grep before committing, commit by pathspec, push `main`, and compare `git rev-parse HEAD` with `git ls-remote origin main`. Never publish transcripts, digests, eval cases or memory notes.
 
 Write `state.json`: `{"last_run": "<date>", "docs_read": "<date>", "changes": <n>, "proposals": <n>}`.
 
@@ -93,4 +93,4 @@ Short and in this order:
 4. **Не зміг вирішити** — what needs the owner's facts.
 5. Proof: the test and lint summary lines, `git ls-remote` hash.
 
-The report is at most ~25 lines; the full change list goes to `~/.claude/self-improve/reports/<date>.md` and gets one line. Then the questions — only safety-rule changes, deletions and new permission prompts remain; each says exactly what will happen. **A scheduled run never calls AskUserQuestion** (2026-11-12: not available; 2026-11-23: only one of four questions showed, answered hours later). Put the most important one in `mcp__ccd_turn__wrap_up` as `ask` (in Ukrainian, two buttons), list the rest numbered in the closing message so the owner can answer "1 так, 3 ні", and send one `PushNotification` with the count. When AskUserQuestion is available (a run started by hand in an open session), ask all of them in one call instead, with each diff in the option's preview. If the owner answers, apply what they approved in the same session (backup first), re-run step 5, and say what was applied. Nothing found is a valid result: say "нічого не знайдено" with the counts that prove the week was read.
+The report holds only what the owner needs to know or decide (a list keeps every item); the full change list goes to `~/.claude/self-improve/reports/<date>.md` and gets one line. Then the questions — only safety-rule changes, deletions and new permission prompts remain; each says exactly what will happen. **A scheduled run never calls AskUserQuestion** (2026-11-12: not available; 2026-11-23: only one of four questions showed, answered hours later). Put the most important one in `mcp__ccd_turn__wrap_up` as `ask` (in Ukrainian, two buttons), list the rest numbered in the closing message so the owner can answer "1 так, 3 ні", and send one `PushNotification` with the count. When AskUserQuestion is available (a run started by hand in an open session), ask all of them in one call instead, with each diff in the option's preview. If the owner answers, apply what they approved in the same session (backup first), re-run step 5, and say what was applied. Nothing found is a valid result: say "нічого не знайдено" with the counts that prove the week was read.

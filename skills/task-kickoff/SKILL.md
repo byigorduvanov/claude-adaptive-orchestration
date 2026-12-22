@@ -1,6 +1,6 @@
 ---
 name: task-kickoff
-description: "Start of a NEW or UNCLEAR task, before any work: a new feature, service, repo, page, study, backtest, bot, a vague ask, anything that will take hours. Look first, write a short brief, ask every open question in one block up front, save the answers, then work to a proven end with no questions on the way. Use for \"побудуй/створи нову…\", \"зроби новий сервіс/репу/сторінку\", \"досліди\", \"бектест\", a vague multi-hour ask. Not for a follow-up in a running task, a plain question, a fix with a clear log, a small edit or commit, or when a plan file with decisions or an approved plan already exists (read it and start)."
+description: "Use for \"побудуй/створи нову…\", \"зроби новий сервіс/репу/сторінку\", \"досліди\", \"бектест\", a vague ask of several hours. Look first, short brief, all questions in one block, then work to a proven end. Not for follow-ups, plain questions, clear fixes, small edits or an approved plan."
 ---
 
 # Task kickoff: questions before the work, then work to the end
@@ -34,7 +34,7 @@ Go through `references/forks.md`: the decisions that came up mid-task in real se
 Can you check it yourself (run a probe, read the code, open the page)? Then check it, do not ask.
 
 ## 3. One message: the brief, then the questions
-In the owner's language (the labels below are this owner's Ukrainian), plain words, at most 8 lines:
+In the owner's language (the labels below are this owner's Ukrainian), plain words, within the brief's line limit in CLAUDE.md:
 ```
 Як я зрозумів: <goal in one line: what the owner will do with the result>
 Зроблю: <what will exist at the end>
@@ -45,7 +45,7 @@ In the owner's language (the labels below are this owner's Ukrainian), plain wor
 `знайшов` = code, logs, memory or a plan file. A `вгадав` that changes what the owner gets, is expensive to redo and that you cannot
 check yourself is a question (step 2), not a default; check and ask inside the first ~15 calls, and if the check cannot finish by then, ask.
 For an incident or a port the goal line names the target that applies: account, box, repo, time window. Before sending,
-silently re-read the owner's exact words against the brief. CLAUDE.md's line limits for the brief win over the 8 above.
+silently re-read the owner's exact words against the brief.
 Then every question in ONE AskUserQuestion (up to 4; each option says what will happen; your pick first,
 "(Recommended)"). Questions about facts are wasted: ask about choices only the owner can make. Reversible delivery choices (branch, PR, file names) are defaults, not questions.
 No questions left → send the brief and start at once; it is there so the owner can correct you in one word.
@@ -55,8 +55,8 @@ The owner never answers the same thing twice. Big task → the answers and defau
 "decided" list. Otherwise → project memory (`feedback`/`project`), or the vault and case journal for personal tasks.
 
 ## 5. Work to the end; a mid-task question must pass this test
-Not covered by the brief, the answers or memory, AND you cannot check it yourself, AND it is on the owner's
-mid-task list (CLAUDE.md Speed): deleting his files, tearing down live infra, more money at risk than
+Not covered by the brief, the answers or memory, AND you cannot check it yourself, AND it is missing access (a login,
+a key, a permission) or ask-first in CLAUDE.md: deleting his files, tearing down live infra, more money at risk than
 the task allowed, or a choice only he can make with no recommended answer. In the assistant folder, sending or
 paying in his name always waits for his yes (its own CLAUDE.md). Deploys, restarts and probes are no-ask.
 Otherwise decide, write "вирішив X, бо Y", keep going.

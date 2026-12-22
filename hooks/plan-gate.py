@@ -24,7 +24,7 @@ BASH_WRITE = re.compile(r"""(?:>>?|\btee(?:\s+-a)?)\s*["']?[^\s"'|;&]*""" + PLAN
 REASON = (
     "Plan file first (CLAUDE.md Orchestration): before starting worker agents, write `.plans/<YYYY-MM-DD>-<slug>.md` "
     "at the workspace top, outside any git repo (goal, what proves done, the owner's answers, steps todo/doing/done). "
-    "Then give each agent that path and have it put long output in `.plans/<slug>/<agent>.md`, returning the path and <=25 lines. "
+    "Then give each agent that path and have it put long output in `.plans/<slug>/<agent>.md`, returning the path and one line per finding. "
     "Then start the agent again."
 )
 
@@ -67,7 +67,15 @@ def main():
     kind = ((data.get("tool_input") or {}).get("subagent_type") or "general-purpose").split(":")[-1]
     if kind in EXEMPT:
         return
-    plan, others = scan(data.get("transcript_path"), data.get("tool_use_id"))
+    path = data.get("transcript_path")
+    # A subagent's hook input carries the parent's transcript; its own calls live in subagents/agent-<id>.jsonl.
+    aid = data.get("agent_id")
+    if aid and path:
+        import os
+        own = os.path.join(path[:-6] if path.endswith(".jsonl") else path, "subagents", f"agent-{aid}.jsonl")
+        if os.path.exists(own):
+            path = own
+    plan, others = scan(path, data.get("tool_use_id"))
     if plan or others == 0:
         return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": REASON}}))

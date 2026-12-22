@@ -1,6 +1,6 @@
 ---
 name: memory-staleness-audit
-description: "Audit auto-memory, the personal vault and claude-mem work state for stale facts (old hosts/accounts, relative dates, overdue rechecks, broken links, oversize index) and fix or archive (never delete); weekly sweep of new critical bugs into the reviewer classes, eval cases and the incidents index. Use for \"почисти пам'ять\", \"перевір vault\", \"перевір пам'ять на старе\", the weekly run."
+description: "Use for 'почисти пам'ять', 'перевір vault', 'перевір пам'ять на старе', the weekly run. Audits auto-memory, vault and claude-mem work state for stale facts, fixes or archives them (never deletes); sweeps new money bugs into money-reviewer classes and evals."
 ---
 
 # Memory staleness audit

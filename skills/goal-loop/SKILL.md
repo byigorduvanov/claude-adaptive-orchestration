@@ -1,6 +1,6 @@
 ---
 name: goal-loop
-description: Run a big goal to the end in any folder — intake with every question up front, a goal file with a measurable finish and gates, then a loop of fresh sessions (continuous, every N min/h or nightly) that each do the next step with proof, plus a global registry the assistant reads for status. Use for "зроби до кінця", "доведи до кінця", "за ніч", "100 штук", "симулятор і перевір що заробляє", any multi-day or multi-run goal; and for "де які цілі / що зроблено за ніч / статус цілей".
+description: Use for "зроби до кінця", "доведи до кінця", "за ніч", "100 штук", "доведи що заробляє", any multi-day or multi-run goal, and "де які цілі", "що зроблено за ніч", "статус цілей". Runs a big goal to the end — intake with all questions, goal file with gates, loop of fresh sessions, registry.
 ---
 
 # Goal loop
@@ -53,12 +53,12 @@ The goal lives in the folder where the owner starts it, and its knowledge goes i
    Batch work goes to parallel general-purpose agents with model and effort set by the global tiers.
 5. Verify with proof: a command output, a file, a link, a count. Never call a step done without it.
 6. Update the goal file: State, Log line, ticked stage, next step. Then `registry.py set <slug> --stage … --progress … --status …` and `unlock`. When the last stage is done and "Done means" is checked with proof, the status is `done`.
-7. Keep going within one run while the context stays under about 200k tokens (owner, 2026-12-14: "на 200к краще"; the window is 600k and the hand-off hook fires at 250k) and the step is not blocked. Then stop: the next run continues in a fresh session.
+7. Keep going within one run while the context stays under about 200k tokens (owner, 2026-12-14: "на 200к краще") and the step is not blocked. Then stop: the next run continues in a fresh session.
 8. No progress for 3 runs in a row (the Log shows the same next step): set `stopped`, write why, and send a one-line `PushNotification`.
 
 Rules for unattended runs (from the 2026-12-14 audit of hooks and rules):
 - **No AskUserQuestion in a run.** It would hang with no one there, and `ask-gate.py` denies late questions anyway. Write the question under "Open questions" in the goal file, set `waiting-owner`, and send a one-line `PushNotification`. The owner answers in the goal folder's chat or edits the file; the next tick sees no open question and continues.
-- **Context.** Stop the run before about 200k tokens. The 300k hand-off notice in `task-contract.py` is for owner chats; in a run it means "save the goal file and end the run", never "offer a card".
+- **Context.** Stop the run before about 200k tokens. The 300k save notice of `task-contract.py` in a run means "save the goal file and end the run".
 - **Leave nothing for the Stop hooks to block on:**
   - close playwright-main tabs (`browser_close`);
   - mark ledger entries `stopped`, or `keep` them for a long job (`~/.claude/hooks/resource-ledger.py`);

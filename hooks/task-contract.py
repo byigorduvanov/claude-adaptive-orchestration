@@ -5,11 +5,10 @@ The owner should not have to write "done when" or reproduce-first into prompts:
 the model derives them, and asks at once only for what it cannot find itself.
 The hook also fires on background-agent reports and app events: those get nothing.
 
-Past CONTEXT_LIMIT tokens of context it also tells the model to hand the work off to a new
-session: every request re-reads the whole conversation, so long sessions are where the cost is.
-CONTEXT_LIMIT (300k since 2026-12-15, owner: "Так, 300k"; 250k from 2026-12-08, when sessions past 200k held 89% of all tokens; before that 400k) must stay well below autoCompactWindow (600k in settings.json, compaction near ~567k) or
-compaction resets the context before the notice can ever fire. 2026-12-04: Anthropic's 400k default was tried and
-reverted by the owner: he wants this notice and a fresh chat, compaction only as the net for unattended plans.
+Past CONTEXT_LIMIT tokens of context it also tells the model to save the state of the work and go on in the same
+chat (owner 2026-12-22: "в нас автоконтекст 400 і най так буде": auto-compact is the only limit, no new-chat card).
+CONTEXT_LIMIT (300k since 2026-12-15, owner: "Так, 300k"; 250k from 2026-12-08, when sessions past 200k held 89% of all tokens; before that 400k) must stay well below autoCompactWindow (400k in settings.json since 2026-12-16, compaction near ~367k) or
+compaction resets the context before the notice can ever fire. 2026-12-04..22 the notice offered a fresh chat.
 
 The full contract is printed once per session and again after a compaction; every later prompt gets one line saying
 it still applies, since the text is already in context (2026-11-28 review: the owner's A/B measured +57% tokens for
@@ -19,8 +18,7 @@ BRIEF_LINE follows the contract (full or short) on every owner prompt (owner 202
 with 0 questions and almost no brief, mostly new tasks in mid-session where only the one-line repeat was in view, and
 wrong guesses showed up only in the result.
 The context-limit notice is printed once when the limit is crossed and again only every NOTICE_STEP tokens after
-(2026-11-28 review, 23e36343: it repeated 5 times), and offers a fresh session (a card plus a one-line prompt; never `hand_off_to_session` or a fork). Each repeat (owner,
-2026-12-04: every 50k) re-saves the task file and re-offers the card with a fresh prompt, even if he kept going here.
+(2026-11-28 review, 23e36343: it repeated 5 times); each one re-saves the task file.
 
 The built-in contract is for any code repo. A folder can replace it: if `.claude/task-contract.md` exists in the
 working directory or a parent, its text is printed instead (an empty file means no contract there). The trading
@@ -28,9 +26,10 @@ workspace carries its own with the trade-id and exchange-port lines; a personal 
 documents and payments.
 
 The context-limit notice (first and repeats) has three more variants (2026-12-15): a board child (plan file +
-`board report`), the main mind (task file + a one-line prompt in a code block, never a card; the new main chat runs
-`board main set`), and an unattended run (first prompt holds the line `[unattended-run goal=<slug>]`: state into the
-goal file, end the run, no card, no owner text). Every other session gets the notice above unchanged.
+`board report`), the main mind (task file and board), and an unattended run (first prompt holds the line `[unattended-run goal=<slug>]`: state into the
+goal file, end the run, no card, no owner text).
+2026-12-16g: a main mind with an open task gets main_task_notice instead (its orchestrators are agents of its chat:
+update the task file and board, nothing to paste, go on here); a main mind with no open task gets main_notice.
 """
 import json
 import os
@@ -43,7 +42,7 @@ except Exception:
     board_lib = None
 
 CONTEXT_LIMIT = int(os.environ.get("TASK_CONTRACT_CONTEXT_LIMIT", "300000"))
-NOTICE_STEP = 50_000  # owner 2026-12-04: a notice at the limit and every 50k after it, each refreshing the task file and prompt
+NOTICE_STEP = 50_000  # owner 2026-12-04: a notice at the limit and every 50k after it, each refreshing the task file
 SHORT_LINE = "Task contract: the one given earlier in this session still applies."
 BRIEF_LINE = (
     "New task in this message (not a plain question; a correction or a changed goal counts): after a first look and "
@@ -56,7 +55,7 @@ NOTICE_RE = re.compile(r"Context is (\d+)k tokens, over the owner")
 USAGE = re.compile(r'"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),"cache_read_input_tokens":(\d+)')
 
 CONTRACT = """Task contract (ignore for a plain question or conversation):
-1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in the brief (CLAUDE.md Orchestration step 3) (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting, try to break your own result on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases. Quote that proof in your final message; if you did not get it, say "not verified".
+1. You choose the workflow yourself (solo, agents and which, plan file), per the loop in CLAUDE.md Orchestration. Done when: derive the proof yourself and state it, with the chosen shape, in the brief (CLAUDE.md Orchestration step 3) (a test that fails now and passes after, a command and its output, a log line, a record id). Before reporting a rule, hook, script, calculation or trading result, try to break it on 3–5 realistic cases (too strict, too loose, edge and exempt cases) and fix what breaks; name the cases (a plain answer or a small edit needs none). Quote that proof in your final message; if you did not get it, say "not verified".
 2. Bug or incident: reproduce or prove the cause with a log line or record first, then a failing test, then the fix. Name the record, time and id you found.
 3. Port from a sibling service or module: read the sibling first, copy without new logic, list the differences; before changing anything, record what the old code answers on recorded real inputs (captures, logs, DB rows), replayed offline and never against a live endpoint, and done = the new code gives the same answers on the same inputs (for another venue: that venue's recorded inputs for the same cases), every difference listed with its reason (no recorded inputs: say so in the brief and name the proof you use instead).
 4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money you were not asked to touch: don't, name it in the summary.
@@ -117,21 +116,49 @@ def child_notice(used, child):
     )
 
 
-def main_notice(used, last_notice):
-    """The context-limit notice for the main mind (skill main-mind section 7): no card, the owner opens the new chat."""
+def save_notice(used, last_notice):
+    """The context notice for the owner's ordinary chats: save the state, go on here, tell him nothing."""
     again = f" (repeat; previous notice at {last_notice // 1000}k)" if last_notice else ""
     return (
-        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit{again}. Main mind (skill "
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k save mark{again}. The app "
+        "compacts this chat by itself (auto-compact at 400k is the owner's only limit, 2026-12-22), so save the state "
+        "now and go on here. Do what this message asks first. If the work goes on, update the task file (the case "
+        "journal in ~/work/Claude-AI, else ~/work/.plans/; the .plans/ file in code work, never inside a git repo; none "
+        "yet: create it) with everything since the previous notice: each step's status (done with proof / open), the "
+        "goal, his requests in his words, decisions with reasons, exact ids, paths and commands, what proves done, and "
+        "running background jobs with id or pid, log path and ETA. In a worktree session commit work in progress too. "
+        "Offer no new chat, card, fork, hand-off or prompt to paste, and do not mention the context size to him."
+    )
+
+
+def main_notice(used, last_notice):
+    """The context notice for the main mind with no open task (skill main-mind section 7)."""
+    again = f" (repeat; previous notice at {last_notice // 1000}k)" if last_notice else ""
+    return (
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k save mark{again}. Main mind (skill "
         "`main-mind` section 7): the task state is on the board and in the task file, nothing may live only in this "
-        "chat. Do what this message asks first. Then 1) update the task file (the `.plans/` file of the current task, "
+        "chat. Do what this message asks first. Then update the task file (the `.plans/` file of the current task, "
         "else its case journal in ~/work/Claude-AI) with everything that changed since the previous notice (at the "
         "first notice: since the task started): chunk and step statuses with proof, new decisions with reasons, ids, "
-        "paths, running orchestrators and jobs. 2) Tell him in one or two lines, in his language: context size, that "
-        "the task file is updated, and the one-line prompt as text in a code block: \"Read <task file> and continue "
-        "it exactly, end to end.\" Do NOT offer or start a session card (`mcp__ccd_session__start_session` "
-        "own_initiative / offer), a fork or a hand-off: he opens the new main chat himself, and it takes over with "
-        "`board main set --folder <the work folder> --takeover`. 3) Orchestrators the current task needs may still be started as usual (skill `main-mind` "
-        "section 3); then go on with his message."
+        "paths, running orchestrators and jobs. Offer no new chat, card, fork, hand-off or prompt to paste (owner "
+        "2026-12-22); go on in this chat, the app compacts it by itself. Orchestrators the current task needs may "
+        "still be started as usual (skill `main-mind` section 3)."
+    )
+
+
+def main_task_notice(used, last_notice, slug):
+    """Main mind with an open task (2026-12-16g): its orchestrators are agents of this chat and die with it, so it stays
+    here. Owner, 2026-12-16: "ти сам це все менеджериш"."""
+    again = f" (repeat; previous notice at {last_notice // 1000}k)" if last_notice else ""
+    return (
+        f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit{again}. Main mind with the "
+        f"open task `{slug}`: its orchestrators are agents of THIS chat and would die with it, so do not move to a new "
+        "chat. Do what this message asks first. Then 1) update the task file (the `.plans/` file of the task) and the "
+        "board (`board event`, chunk statuses) with everything that changed since the previous notice: chunk and step "
+        "statuses with proof, new decisions with reasons, ids, paths, running orchestrators and jobs. 2) Tell the owner "
+        "nothing to paste and offer no card, fork, hand-off or prompt for a new chat: he does not manage this (owner "
+        "2026-12-16: \"ти сам це все менеджериш\"). 3) Go on in this chat; the app summarises a long chat by itself, "
+        "and after that the task file and `board digest` hold the state."
     )
 
 
@@ -234,50 +261,12 @@ def main():
     if child and due:
         print(child_notice(used, child))
     elif main_mind:
-        print(main_notice(used, last_notice))
+        slug = board_lib.main_open_task(data.get("session_id"))
+        print(main_task_notice(used, last_notice, slug) if slug else main_notice(used, last_notice))
     elif goal:
         print(unattended_notice(used, goal))
-    elif used >= CONTEXT_LIMIT and last_notice and used >= last_notice + NOTICE_STEP:
-        print(
-            f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit (repeat; previous "
-            f"notice at {last_notice // 1000}k). Owner's rule (2026-12-04): every {NOTICE_STEP // 1000}k refresh the "
-            "hand-off, even if he said to keep going here (this overrides the first notice's skip clause). Do what this message asks first. Then 1) update the task "
-            "file with everything since the previous notice: step statuses with proof, new decisions with reasons, "
-            "new ids, paths and commands, running background jobs with id or pid, log path and ETA (in a worktree "
-            "session commit work in progress first); if there is no task file yet, create it as the first notice says. "
-            "2) Dismiss the card you offered at the previous notice (`mcp__ccd_session__dismiss_task`; ignore an "
-            "error if he already started or closed it), then offer a new one: `mcp__ccd_session__start_session` "
-            "(load it with ToolSearch), context \"fresh\", initiation \"own_initiative\", a `title` under 60 chars, "
-            "`prompt` = \"Read <task file> and continue it exactly, end to end.\", `background` = the goal and current "
-            f"state in one or two sentences, the file path and this transcript ({path}). 3) Tell him in one or two lines, in his language: context size, that the file and card were "
-            "updated, and the one-line prompt in a code block. Then go on with his message: the first notice's \"start "
-            "no new chunk of that work here\" does not apply to repeats, and this notice alone is no reason to stop "
-            "work he asked for."
-        )
-    elif used >= CONTEXT_LIMIT and not last_notice:
-        print(
-            f"\nContext is {used // 1000}k tokens, over the owner's {CONTEXT_LIMIT // 1000}k limit. Do what this message "
-            "asks. If the work goes on, prepare the hand-off yourself and offer the owner a new chat (owner, "
-            "2026-12-03); do not start it yourself, he decides. "
-            "1) First save everything to the task file (the case journal in ~/work/Claude-AI, else ~/work/.plans/; "
-            "the .plans/ file in code work, never inside a git repo): the plan with each step's status (done with "
-            "proof / open), the goal, the owner's requests in his words, decisions with reasons, exact ids, paths "
-            "and commands, what proves done, and running background jobs with id or pid, log path and ETA. "
-            "In a worktree session commit work in progress first, or the new chat will not see it. "
-            "2) Then offer a FRESH session, never a fork and never `mcp__ccd_session__hand_off_to_session` (both "
-            "carry this whole context, so nothing gets cheaper): load `mcp__ccd_session__start_session` with "
-            "ToolSearch and call it with context \"fresh\", initiation \"own_initiative\" (a card he starts with one "
-            "click), a `title` under 60 chars, `prompt` = \"Read <task file> and continue it exactly, end to end.\", "
-            f"`background` = one or two sentences of the goal, the file path and this transcript ({path}) to grep "
-            "for exact details. "
-            "3) Tell him in his language: context size, the task file, and the same one-line prompt in a code block, "
-            "so he can also paste it into any chat or the terminal. Until he answers, start no new chunk of that "
-            "work here, so nothing runs twice (running jobs, agents and their checks finish as planned); the go-ahead or "
-            "task in the message this notice came with (\"так, будуй\", \"тестуй\") is not a new chunk: do it here "
-            "after steps 1-3, and dismiss the card if that was all the remaining work. If he says to keep going here, dismiss the card "
-            "(`mcp__ccd_session__dismiss_task`) and continue. Without that tool, do steps 1 and 3 the same way. "
-            "Skip all this only if the owner already said to keep going here."
-        )
+    elif due:
+        print(save_notice(used, last_notice))
 
 
 if __name__ == "__main__":

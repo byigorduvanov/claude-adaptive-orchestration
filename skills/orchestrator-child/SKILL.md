@@ -1,6 +1,6 @@
 ---
 name: orchestrator-child
-description: "You were started by the main mind as a board child: your prompt starts with `[board-child task=… chunk=…]`, or a hook says \"You are a board child\". How to work without ever asking the owner: brief, questions, decisions and results go to the board (`board`), messages only wake. Also for a successor session told to continue a board chunk."
+description: "Use when your prompt starts with `[board-child task=… chunk=…]`, a hook says \"You are a board child\", or you continue a board chunk as a successor. How to work without asking the owner: brief, questions, decisions and results go to the board, messages only wake."
 ---
 
 # Board child: an orchestrator under the main mind
@@ -22,12 +22,12 @@ End the turn with a reply of at most 5 lines. Do not build until `board roster` 
 ## 2a. Key points and stages: what the owner watches live
 The owner follows your work on the board page, not in this chat. In his language, plain words, facts with numbers:
 - `board stages <slug> <chunk> --set "a|b|c"` (3-6 stages, short names) right after you register, `--next` each time one is finished; re-set when the plan changes.
-- `board point <slug> <chunk> --kind found|decided|changed|checked|stuck --text "…"` (up to 220 characters) the moment it happens: something found that changes the work, a choice made and why, a result changed, a check with its number, what blocks you. Not tool calls, not "reading files". A point every 5-10 minutes of real work is normal; nothing new means no point.
+- `board point <slug> <chunk> --kind found|decided|changed|checked|stuck --text "…"` (up to 220 characters) the moment it happens: something found that changes the work, a choice made and why, a result changed, a check with its number, what blocks you. Not tool calls, not "reading files". Nothing new means no point.
 The hook `board-points.py` reminds you when you forget and stops a turn once that ends without a point. A `stuck` that needs the owner is also a `board ask`.
 
 ## 3. Build
 - You own only your chunk's files. A change in another chunk's file: `board send <its owner> --text …`, then wake that session.
-- Two or more independent pieces: you write no code, agents in worktrees do (models by the global tiers); one working tree is never shared with another orchestrator. A worker session only for a piece of hours: `start_session` with `initiation: "user_asked"` and the same marker line, `model: "claude-opus-5-5"` and `effort: "high"` set explicitly (never leave the model out, never Fable); when the app refuses the start (it starts sessions only on some turns), put the piece on the board with `board ask` for the main mind to start.
+- An independent piece big enough to repay the start-up reading goes to an agent in its own worktree (models by the global tiers), small pieces you do yourself; one working tree is never shared with another orchestrator. A worker session only for a piece of hours: `start_session` with `initiation: "user_asked"` and the same marker line, `model: "claude-opus-5-6"` and the effort by the global tiers set explicitly (never leave the model out, never Fable); when the app refuses the start (it starts sessions only on some turns), put the piece on the board with `board ask` for the main mind to start.
 - Anything that changes what another chunk relies on (an interface, a format, a path): record it with `board ask` or `board event`, so the main mind and the owner see it.
 - `board chunk status <slug> <chunk> in_progress` when you start; `board stages … --next` and a `checked` point with its proof at each finished stage.
 
