@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Deterministic input for the weekly setup-self-improve run. Reads only; writes into --out.
 
-    python3 collect.py --days 7 --out /tmp/self-improve-2026-11-16
+    python3 collect.py --out /tmp/self-improve-2026-11-16        (window: since the last finished run, at least 7 days)
 
 Writes:
   sessions.md         one line per owner session of the window (newest first) with its digest path
   digests/<id>.md     compact digest: owner prompts, AskUserQuestion Q/A, skills used, assistant's last text per turn
   batches.txt         digest paths grouped into reader batches (~BATCH_CHARS each)
+  scheduled.md        runs no owner prompt started (scheduled tasks) and every session that ended on an API error (DIED)
   skill-usage.md      every installed skill with its last use (hook log + all transcripts), unused 30+ days flagged
   summary.json        counts, for the report
 
@@ -29,11 +30,18 @@ SKIP_DIRS = ("-private-tmp", "-claude-mem", "observer-sessions")
 AGENT_ROOTS = [os.path.join(HOME, ".claude", "agents")] + glob.glob(os.path.join(HOME, "work", ".claude", "agents")) + glob.glob(os.path.join(HOME, "work", "*", ".claude", "agents"))
 SKILL_ROOTS = [os.path.join(HOME, ".claude", "skills")] + sorted(
     set(glob.glob(os.path.join(HOME, "work", "*", ".claude", "skills")) + glob.glob(os.path.join(HOME, "work", "*", "*", ".claude", "skills"))))
+# Same kinds as NOT_OWNER in hooks/state-keeper.py. 2026-12-27: compaction summaries (43), scheduled-task prompts (60) and
+# agent messages of two weeks were counted as the owner's words.
 SYSTEM_PREFIXES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event", "[Artifact comment", "<local-command",
-                   "[SYSTEM NOTIFICATION", "Caveat:", "<command-message", "[Request interrupted")
+                   "[SYSTEM NOTIFICATION", "Caveat:", "<command-message", "[Request interrupted", "<scheduled-task",
+                   "<agent-message", "<cross-session-message", "<teammate-message", "[Cross-session", "[Your previous response had",
+                   "[Usage limit", "[Earlier usage-limit", "[Image: ", "Another Claude session sent", "This session is being continued",
+                   "Base directory for this skill")
+SCHEDULED = re.compile(r'<scheduled-task name="([^"]+)"')
 TAG = re.compile(r"<(system-reminder|antml:[a-z_]+)>.*?</\1>", re.S)
 BATCH_CHARS = 60000
-PROMPT_MAX = 1500
+PROMPT_MAX = 6000   # the owner's own words; the middle of a longer message is cut, never its end (his last points are there)
+PASTE_MAX = 400     # a pasted block is data, its start is enough
 REPLY_MAX = 500
 PROBE_TITLES = re.compile(r"^(Context probe|Measurement probe)", re.I)
 # Headless probes and benchmark arms run from temp dirs: not owner sessions (2026-11-28 review: 9 of 119).
@@ -53,6 +61,7 @@ LAT = re.compile(r"[A-Za-z]")
 PASTED = re.compile(r"<pasted_content[^>]*>.*?</pasted_content[^>]*>", re.S)
 # Harness lines (errors, limits) are not Claude's prose.
 HARNESS_REPLIES = ("API Error", "Failed to authenticate", "You've hit your", "No response requested", "Prompt is too long", "Credit balance")
+DEAD_ENDS = ("API Error", "Failed to authenticate", "You've hit your", "Prompt is too long", "Credit balance")
 HARNESS_RE = re.compile(r"requires usage credits|out of usage credits")
 # 2026-11-30 audit: every "No response requested." of the week to 11-30 (7 of 7) was written by the app itself
 # (model "<synthetic>") when it resumed a session that an app restart had cut mid-tool-call, not by Claude ignoring
@@ -149,6 +158,7 @@ def parse(path):
     edited, mid_recommended = False, 0
     briefs = []  # Agent calls: (tool_use id, time, type, description, start of the prompt)
     mid_rec_at, restarts, reply_ts, turn_ts = [], 0, "", []
+    task, last_text = None, ""  # scheduled task that started the session; the very last text, to see a run that died
     ask_kind, denied_asks = {}, 0  # tool_use id -> (mid?, recommended?, stamp), to take back a question the ask-gate denied
     try:
         f = open(path, encoding="utf-8", errors="ignore")
@@ -174,8 +184,13 @@ def parse(path):
                 title = d.get("customTitle")
             for s in skills_in(d):
                 uses.append((s, (ts or "")[:10]))
+            if d.get("type") == "user" and not task and not prompts:
+                m = SCHEDULED.search(text_of((d.get("message") or {}).get("content"))[:400])
+                task = m.group(1) if m else None
             p = owner_prompt(d)
             if p is not None:
+                if not prompts:
+                    last_reply = None  # text written before the owner's first words answers a scheduled prompt, not him
                 if prompts:  # one reply slot per prompt, empty when Claude wrote no text, so prompts and turns stay paired
                     turns.append(last_reply or "")
                     turn_ts.append(reply_ts if last_reply else "")
@@ -194,7 +209,7 @@ def parse(path):
                     if not isinstance(x, dict):
                         continue
                     if x.get("type") == "text" and x.get("text", "").strip():
-                        last_reply = x["text"].strip()
+                        last_reply = last_text = x["text"].strip()
                         reply_ts = ts or ""
                     if x.get("type") == "tool_use":
                         calls_since_prompt += 1
@@ -246,6 +261,7 @@ def parse(path):
     no_response = sum(rp.strip().rstrip(".") == "No response requested" for rp in turns)
     return {"prompts": prompts, "turns": turns, "asks": asks, "uses": uses, "title": title, "cwd": cwd, "first": first, "last": last,
             "early_asks": early_asks, "mid_asks": mid_asks, "mid_recommended": mid_recommended, "denied_asks": denied_asks, "agents": agents, "briefs": briefs,
+            "task": task, "last_text": last_text, "died": last_text.startswith(DEAD_ENDS),
             "english_replies": english_replies, "no_response": no_response, "restarts": restarts,
             "hits_at": {"mid_recommended": mid_rec_at, "english_replies": [(t, "") for t in lang_at]}}
 
@@ -253,6 +269,15 @@ def parse(path):
 def cut(s, n):
     s = s.strip()
     return s if len(s) <= n else s[:n] + f" …[+{len(s) - n} chars]"
+
+
+def cut_words(s):
+    """The owner's message: pasted blocks shortened, then the middle cut if it is still too long."""
+    s = PASTED.sub(lambda m: cut(m.group(0), PASTE_MAX), s).strip()
+    if len(s) <= PROMPT_MAX:
+        return s
+    head = PROMPT_MAX * 2 // 3
+    return f"{s[:head]}\n…[+{len(s) - PROMPT_MAX} chars cut here, full text in the transcript]…\n{s[head - PROMPT_MAX:]}"
 
 
 def digest(sid, path, p):
@@ -264,7 +289,7 @@ def digest(sid, path, p):
         lines.append(f"AskUserQuestion: {' | '.join(qs)}\n  → {cut(ans, 600)}")
     lines.append("")
     for i, pr in enumerate(p["prompts"]):
-        lines.append(f"## Owner {i + 1}\n{cut(pr, PROMPT_MAX)}")
+        lines.append(f"## Owner {i + 1}\n{cut_words(pr)}")
         if i < len(p["turns"]) and p["turns"][i]:
             lines.append(f"### Claude's last text in that turn\n{cut(p['turns'][i], REPLY_MAX)}")
     return "\n".join(lines) + "\n"
@@ -301,12 +326,25 @@ def write_agents(path, calls, since, cutoff):
                 f.write(f"- {desc[:80]} | {sid[:8]} | {prompt[:120]}\n")
 
 
+def window_days(asked):
+    """--days, or everything since the last finished run: a run that died must not lose its week (2026-12-22 died twice
+    on a network error; a fixed 7 days on 12-28 would have skipped 12-14..12-21)."""
+    if asked:
+        return asked
+    try:
+        last = dt.date.fromisoformat(json.load(open(os.path.join(STATE, "state.json"), encoding="utf-8"))["last_run"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 7
+    return min(max(7, (dt.date.today() - last).days + 1), 45)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--days", type=int, default=None, help="default: since state.json last_run, at least 7")
     ap.add_argument("--out", required=True)
     ap.add_argument("--unused-days", type=int, default=30)
     a = ap.parse_args()
+    a.days = window_days(a.days)
     now = dt.datetime.now()
     since = now - dt.timedelta(days=a.days)
     os.makedirs(os.path.join(a.out, "digests"), exist_ok=True)
@@ -322,11 +360,11 @@ def main():
         pass
 
     all_paths = [p for p in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")) if not any(s in p.split(os.sep)[-2] for s in SKIP_DIRS)]
-    sub_paths = glob.glob(os.path.join(PROJECTS, "*", "*", "subagents", "*.jsonl"))
+    sub_paths = glob.glob(os.path.join(PROJECTS, "*", "*", "subagents", "**", "*.jsonl"), recursive=True)
     oldest = min((os.path.getmtime(p) for p in all_paths), default=now.timestamp())
     last_use = {}
     agent_calls = {}  # by tool_use id: a forked session repeats its parent's calls
-    rows = []
+    rows, runs = [], []
     asks_total = {"early_asks": 0, "mid_asks": 0, "mid_recommended": 0, "denied_asks": 0, "agents": 0, "english_replies": 0, "no_response": 0, "restarts": 0}
     mid_sessions, lang_sessions, no_response_sessions, restart_sessions = [], [], [], []
     hook_dir = os.path.join(HOME, ".claude", "hooks")
@@ -348,6 +386,8 @@ def main():
         for s, day in p["uses"]:
             day = day or dt.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d")
             last_use[s] = max(last_use.get(s, ""), day)
+        if path in window and (p["task"] or p["died"]) and not TEMP_CWD.match(p["cwd"] or ""):
+            runs.append((p["last"] or "", p["task"] or "-", "DIED" if p["died"] else "ended", os.path.basename(path)[:-6], " ".join(p["last_text"].split())[:300]))
         if path in window and p["prompts"] and (p["last"] or "9") >= since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M") and not PROBE_TITLES.search(p["title"] or "") and not TEMP_CWD.match(p["cwd"] or ""):
             sid = os.path.basename(path)[:-6]
             dpath = os.path.join(a.out, "digests", sid + ".md")
@@ -392,6 +432,11 @@ def main():
         f.write(f"# Owner sessions {since:%Y-%m-%d} → {now:%Y-%m-%d}: {len(rows)}\n\n")
         for last, sid, cwd, title, n, size, dpath in rows:
             f.write(f"- {last[:16]}  {cwd}  «{title or '-'}»  prompts={n}  {size // 1000}k  {dpath}\n")
+    runs.sort(reverse=True)
+    with open(os.path.join(a.out, "scheduled.md"), "w", encoding="utf-8") as f:
+        f.write("# Scheduled runs of the window, and any session that ended on an API error\n\n")
+        for last, task, state, sid, text in runs:
+            f.write(f"- {last[:16]}  {task}  {state}  {sid}  {text}\n")
     batches, cur, size = [], [], 0
     for r in sorted(rows, key=lambda r: (r[2] or "", r[0])):
         if cur and size + r[5] > BATCH_CHARS:
@@ -417,14 +462,14 @@ def main():
                 flag = "  UNUSED"
                 unused.append(name)
             f.write(f"- {name}: last use {lu or 'never seen'}; SKILL.md modified {created}; {', '.join(skills[name])}{flag}\n")
-    summary = {"window_days": a.days, "sessions": len(rows), "batches": len(batches), "skills": len(skills), "unused": unused,
+    summary = {"window_days": a.days, "sessions": len(rows), "scheduled_runs": sum(t != "-" for _, t, *_ in runs), "died": [f"{t} {sid} {last[:16]}" for last, t, st, sid, _ in runs if st == "DIED"], "batches": len(batches), "skills": len(skills), "unused": unused,
                "history_from": dt.datetime.fromtimestamp(oldest).strftime("%Y-%m-%d"), "hook_sessions_logged": len(hook_paths),
                **asks_total, "mid_ask_sessions": mid_sessions,
                "english_reply_sessions": lang_sessions, "no_response_sessions": no_response_sessions,
                "restart_sessions": restart_sessions, "hook_installed": hook_since,
                **{k + "_after_hook": v for k, v in after_hook.items()}}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
-    print(f"sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} denied_asks={asks_total['denied_asks']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} restarts={asks_total['restarts']} mid_recommended_after_hook={len(after_hook['mid_recommended'])} english_replies_after_hook={len(after_hook['english_replies'])} history_from={summary['history_from']} -> {a.out}")
+    print(f"window_days={a.days} died={len(summary['died'])} sessions={len(rows)} batches={len(batches)} skills={len(skills)} unused={len(unused)} early_asks={asks_total['early_asks']} mid_asks={asks_total['mid_asks']} mid_recommended={asks_total['mid_recommended']} denied_asks={asks_total['denied_asks']} agents={asks_total['agents']} english_replies={asks_total['english_replies']} no_response={asks_total['no_response']} restarts={asks_total['restarts']} mid_recommended_after_hook={len(after_hook['mid_recommended'])} english_replies_after_hook={len(after_hook['english_replies'])} history_from={summary['history_from']} -> {a.out}")
 
 
 if __name__ == "__main__":

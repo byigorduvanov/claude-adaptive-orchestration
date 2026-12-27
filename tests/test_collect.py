@@ -123,11 +123,23 @@ write(os.path.join(home, ".claude", "projects", "-private-var-folders-x-T-tmp-fo
 with open(os.path.join(home, ".claude", "projects", "-private-var-folders-x-T-tmp-fork", "fork.jsonl"), "w") as f:
     f.write(json.dumps(lines[3]) + "\n")
 
+# 2026-12-27: a scheduled run is not the owner's words and one that died on an API error is reported; the end of a long
+# message of his survives; a window with no --days starts at the last finished run.
+sch = os.path.join(home, ".claude", "projects", "-Users-me-work-sch")
+os.makedirs(sch)
+with open(os.path.join(sch, "s4.jsonl"), "w") as f:
+    for x in ({"type": "user", "timestamp": now, "cwd": "/Users/me/work/sch", "message": {"content": '<scheduled-task name="weekly" file="x"> run it'}},
+              {"type": "assistant", "timestamp": now, "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: Can't reach the API server"}]}}):
+        f.write(json.dumps(x) + "\n")
+long_dir = os.path.join(home, ".claude", "projects", "-Users-me-work-long")
+write(long_dir, "s5", "/Users/me/work/long", [("початок " + "слово " * 3000 + "ОСТАННІЙ ПУНКТ", "Зроблено."),
+                                              ("This session is being continued from a previous conversation. Summary", "Продовжую.")])
+
 out = os.path.join(home, "out")
 r = subprocess.run([sys.executable, SCRIPT, "--days", "7", "--out", out], capture_output=True, text=True, env=dict(os.environ, HOME=home))
 check(r.returncode == 0, f"exit {r.returncode} {r.stderr[-300:]}")
 summary = json.load(open(os.path.join(out, "summary.json")))
-check(summary["sessions"] == 3, f"sessions {summary['sessions']} (observer and temp-dir probe must be skipped)")
+check(summary["sessions"] == 4, f"sessions {summary['sessions']} (observer, temp-dir probe and a pure scheduled run must be skipped)")
 check(summary["unused"] == ["dead-skill"], f"unused {summary['unused']} (used, subagent-used and new skills are not unused)")
 dig = open(os.path.join(out, "digests", "s1.md")).read()
 check("я ж казав без gate" in dig and "system-reminder" not in dig, "owner prompt kept, reminder stripped")
@@ -151,5 +163,16 @@ ag = open(os.path.join(out, "agents.md")).read()
 check("general-purpose: 1 calls" in ag and "Read digests | " in ag and "| Read these files" in ag, f"agent briefs, a fork counted once: {ag}")
 check([l for l in ag.splitlines() if l.endswith("UNUSED")] and "dead-agent" in [l for l in ag.splitlines() if l.endswith("UNUSED")][0]
       and ag.count("UNUSED") == 1, f"only the old uncalled agent type is UNUSED: {ag}")
-print(f"collect: 19 checks, {failures} failed")
+runs = open(os.path.join(out, "scheduled.md")).read()
+check("weekly  DIED  s4" in runs and len(summary["died"]) == 2, f"died runs listed (s3 and s4 end on an API error): {summary['died']}")
+long_dig = open(os.path.join(out, "digests", "s5.md")).read()
+check("ОСТАННІЙ ПУНКТ" in long_dig and "початок" in long_dig and len(long_dig) < 8000, "the end of a long message is kept, the middle cut")
+check("being continued" not in long_dig, "a compaction summary is not the owner's words")
+si = os.path.join(home, ".claude", "self-improve")
+os.makedirs(si, exist_ok=True)
+for last_days, want in ((3, 7), (13, 14), (400, 45)):
+    json.dump({"last_run": time.strftime("%Y-%m-%d", time.localtime(time.time() - last_days * 86400))}, open(os.path.join(si, "state.json"), "w"))
+    r = subprocess.run([sys.executable, SCRIPT, "--out", out], capture_output=True, text=True, env=dict(os.environ, HOME=home))
+    check(f"window_days={want} " in r.stdout, f"last finished run {last_days} days ago: want {want} days, got {r.stdout[:40]} {r.stderr[-200:]}")
+print(f"collect: 25 checks, {failures} failed")
 sys.exit(1 if failures else 0)
