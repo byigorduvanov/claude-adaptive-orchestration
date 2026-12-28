@@ -13,6 +13,7 @@ Paths: state in `~/.claude/self-improve/` (`skill-usage.jsonl` and `sessions.jso
 
 - **Allowed alone**, with a backup and a line in the report: new skills, edits to skills, project `CLAUDE.md` / `.claude/rules/`, agents, hooks and their tests, memory notes, and non-safety lines of `~/.claude/CLAUDE.md`, of `~/work/CLAUDE.md` (code rules, split from the global file 2026-12-10; treat it as a global file, not a project one) and the task contract. A global `CLAUDE.md`, hook or settings diff first gets one fresh `reviewer` (sonnet/high) with the diff and its evidence, not your conclusions; apply after it finds nothing blocking.
 - **Proposals only** (applied after a yes): deleting or disabling a rule, agent or hook; any change to a safety rule (next bullet); any new permission prompt. A proposal not answered by the next run is decided by that run, by kind: an additive, non-safety edit (a new or reworded rule line, a hook fix) is applied with its recommended option, unless it touches a line named in the safety-rule bullet or adds an ask, deny or prompt; a deletion, a disable, a new permission prompt or a safety change is dropped and logged in the report, never applied without a yes. Skills and memory notes are not proposals: the owner handed them over (CLAUDE.md "Skills and memory: you own them"). Archive them yourself by moving to `~/.claude/archive/<date>/<same path under ~>` and list each move in the report, except a safety rule or the only record of an incident: those are proposals.
+- A fix to a safety hook (`force-push-gate.py`, `delete-gate.py`, a messaging guard), even one that only closes a hole, is a proposal with the probed input (2026-12-28: three glued-redirect force-push forms passed the gate; proposed, not self-applied).
 - **Never weaken a safety rule** by self-edit — money paths, payments, order size, deletion, force-push, retired hosts, the "keep operational preconditions verbatim" rule. Such a change is always a proposal, even when it looks like cleanup.
 - A rule or skill section you create cites its evidence: the session id(s) or digest file it came from.
 - At most 5 new skills per run. Prefer updating an overlapping skill over adding one.
@@ -29,7 +30,7 @@ Paths: state in `~/.claude/self-improve/` (`skill-usage.jsonl` and `sessions.jso
 
 ```bash
 D=/tmp/self-improve-$(date +%F)
-python3 ~/.claude/skills/setup-self-improve/scripts/collect.py --out "$D"      # everything since the last finished run, at least 7 days
+python3 ~/.claude/skills/setup-self-improve/scripts/collect.py --out "$D"      # everything since the last finished run, at least 7 days; run_in_background: 18 min for a 15-day window (2026-12-28)
 python3 ~/.claude/skills/setup-self-improve/scripts/inventory.py --out "$D"    # every rule, skill, hook, temporary item
 ```
 
@@ -53,7 +54,7 @@ One `general-purpose` agent per batch line of `batches.txt` (`model: sonnet`, `e
 > 4. **Rules that misfired** — a rule or hook that got in the way, produced noise, or was ignored when it mattered.
 > Return every finding, one line each, no prose around them: `kind | digest | quote | what to change (skill/memory/rule + file)`. No findings: say "none" per kind.
 
-Before the first reader, write the plan file (`.plans/<date>-setup-self-improve.md`, per the global CLAUDE.md) in a message of its own: `plan-gate.py` denies worker agents after the first until this session has written one, and a plan written in the same message as an Agent call is not in the transcript yet (2026-12-07: the 8th reader was denied twice). Put the merged batch lists in files and give each reader its file, not the paths inline.
+Before the first reader, write the plan file (`~/work/.plans/<date>-setup-self-improve.md`, per `~/work/CLAUDE.md` Orchestration) in a message of its own: `plan-gate.py` denies worker agents after the first until this session has written one, and a plan written in the same message as an Agent call is not in the transcript yet (2026-12-07: the 8th reader was denied twice). Put the merged batch lists in files and give each reader its file, not the paths inline. Each line of `batches.txt` and `setup-batches.txt` starts with `batch N:`; the setup paths are relative to `~`.
 
 Treat what the agents return as claims: open the digest (or the transcript it names) and check the quote before acting on it.
 
@@ -81,7 +82,7 @@ Then the dead-weight pass:
 
 ## 4. Re-check Anthropic's docs
 
-Read `state.json` → `docs_read`. Fetch the changelog and the pages the audit cites (WebFetch or Context7; never from memory): https://code.claude.com/docs/en/changelog (or the GitHub CHANGELOG), best-practices, memory, skills, sub-agents, hooks, settings. Compare with `claude --version`. Record new or changed recommendations that affect this setup as rows appended to the latest `docs/best-practice-audit-*.md` (with the date read), apply the ones the guards allow, and write `docs_read` back. The changelog page is ~1.2M characters and one WebFetch returns only the newest ~40k verbatim (about three versions); ask for the versions newer than `docs_read` and say which range was read verbatim (2026-11-12 run).
+Read `state.json` → `docs_read`. Fetch the changelog and the pages the audit cites (never from memory; the desktop main session has no WebFetch: `curl` the raw GitHub `CHANGELOG.md` and `https://code.claude.com/docs/en/<page>.md`, then grep the versions newer than `docs_read`): https://code.claude.com/docs/en/changelog (or the GitHub CHANGELOG), best-practices, memory, skills, sub-agents, hooks, settings. Compare with `claude --version`. Record new or changed recommendations that affect this setup as rows appended to the latest `docs/best-practice-audit-*.md` (with the date read), apply the ones the guards allow, and write `docs_read` back. The changelog page is ~1.2M characters and one WebFetch returns only the newest ~40k verbatim (about three versions); ask for the versions newer than `docs_read` and say which range was read verbatim (2026-11-12 run).
 
 ## 5. Verify and sync
 

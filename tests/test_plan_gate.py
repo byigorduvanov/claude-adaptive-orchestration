@@ -53,6 +53,16 @@ code, out = run("Agent", "general-purpose", written)
 check(out == "", f"plan file written -> allowed ({out[:80]})")
 code, out = run("Agent", "general-purpose", via_bash)
 check(out == "", "plan file written through Bash -> allowed")
+for cmd in ("echo goal >.plans/a.md", "cat >.plans/a.md <<'EOF'\ngoal\nEOF", "echo more >>.plans/a.md"):
+    glued = transcript(("Bash", {"command": cmd}), ("Agent", {"subagent_type": "general-purpose"}))
+    code, out = run("Agent", "general-purpose", glued)
+    check(out == "", f"redirect glued to a relative .plans path is a plan write: {cmd[:30]}")
+    os.remove(glued)
+for cmd in ("echo x > my.plans/a.md", "cat .plans/a.md > /tmp/o"):
+    notplan = transcript(("Bash", {"command": cmd}), ("Agent", {"subagent_type": "general-purpose"}))
+    code, out = run("Agent", "general-purpose", notplan)
+    check('"deny"' in out, f"not a plan write: {cmd}")
+    os.remove(notplan)
 for kind in ("money-reviewer", "reviewer", "verifier", "web-fetch"):
     code, out = run("Agent", kind, empty)
     check(out == "", f"{kind} is exempt")
@@ -81,5 +91,5 @@ check(r.stdout.strip() == "", "a lone agent does not count itself")
 os.remove(cur); os.remove(explore_then)
 for p in (empty, first, bash_read, read_only, written, via_bash):
     os.remove(p)
-print(f"plan-gate: 20 checks, {failures} failed")
+print(f"plan-gate: 25 checks, {failures} failed")
 sys.exit(1 if failures else 0)

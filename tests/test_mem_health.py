@@ -216,6 +216,18 @@ code, out, _ = case(None, [(5, CF[0]), (4.87, CF[3])])
 check(out == "", f"'Observer stopped' 8 s after a transient 403 is its aftermath -> silent ({out[:60]})")
 code, out, _ = case(None, [(5, CF[0]), (4.5, CF[3])])
 check("auth is broken" in out, "'Observer stopped' 30 s after a transient 403 -> line")
+# 2026-12-28 false alarm (claude-mem-2026-12-28.log 12:01:44 WARN + SDK query, 12:06:01 idle exit, no STORED until 12:21).
+IDLE_EXIT = "[INFO ] [SESSION] [session-921] Generator exited \u2014 finalizing session {reason=idle}"
+code, out, _ = case(None, gen_warn(10) + [(6, IDLE_EXIT)])
+check(out == "", f"generator WARN, then the same session exits on idle -> silent, nothing to answer ({out[:60]})")
+code, out, _ = case(None, gen_warn(10) + [(6, IDLE_EXIT.replace("session-921", "session-77"))])
+check("auth is broken" in out, "another session's idle exit does not excuse this WARN -> line")
+code, out, _ = case(None, gen_warn(10) + [(6, IDLE_EXIT.replace("reason=idle", "reason=error"))])
+check("auth is broken" in out, "an exit for another reason does not excuse the WARN -> line")
+code, out, _ = case(None, gen_warn(30) + [(26, IDLE_EXIT)] + gen_warn(10))
+check("auth is broken" in out, "idle exit explains only earlier WARNs; a later unexplained generator WARN -> line")
+code, out, _ = case(None, gen_warn(4))
+check(out == "", f"a generator WARN 4 min old is inside the 5 min grace -> silent ({out[:60]})")
 # A line dated slightly ahead of now must not hide a real verdict read after it.
 code, out, _ = case(None, [(None, f"{stamp(-0.05)} {AGENT_RUN}"), (5, AUTH_PAUSE)])
 check("auth is broken" in out, "line dated 3 s ahead, then a real verdict -> line")

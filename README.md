@@ -353,7 +353,7 @@ A `UserPromptSubmit` hook. It adds these rules to the first owner prompt of a se
    Mid-task, never wait: the "(Recommended)" option is the answer; list it in the summary.
 5. Money bug: keep the failing test in the repo, with real numbers from the incident.
 6. Big or vague task: interview the owner, write the plan file, build in a fresh session that reads it.
-7. After two failed fixes in a row, stop and hand over a clean prompt for a new session.
+7. After two failed fixes in a row, stop and report what is known and what a different approach would start from.
 ```
 
 Shortened here; [the script](hooks/task-contract.py) has the full text. A folder can carry its own `.claude/task-contract.md` (the trading workspace adds trade ids and exchange ports; the assistant folder has one for documents and payments). **Why a hook:** `CLAUDE.md` is read once and fades in a long session, while the hook puts the rules next to each task, at no model cost.

@@ -32,7 +32,7 @@ import time
 
 AUTH_KINDS = {"auth_invalid", "setup_required"}
 WINDOW_S = 3600
-GRACE_S = 120  # a spawn this recent may still be answered
+GRACE_S = 300  # a spawn this recent may still be answered; the observer itself waits 180 s before it logs why it gave up
 TAIL_BYTES = 2 * 1024 * 1024
 FAIL_MARKS = (b"Refusing to inject expired", b"Not logged in")
 GEN_MARKS = (b"Generator auto-starting", b"Starting SDK query")
@@ -106,7 +106,10 @@ def _kind(tag, msg):
                               or (msg.startswith(b"Observer stopped") and b"reason=auth" in msg)):
         return "verdict"
     if (tag == b"SDK" and msg.startswith(b"Observer prompt went unanswered")) or \
-            (tag == b"SESSION" and msg.startswith(b"Generator paused for transport")):
+            (tag == b"SESSION" and msg.startswith(b"Generator paused for transport")) or \
+            (tag == b"SESSION" and msg.startswith(b"Generator exited") and b"reason=idle" in msg):
+        # idle exit: the generation had nothing to answer (2026-12-28 12:01 WARN, 12:06 "exited ... {reason=idle}",
+        # alarm raised while STORED lines followed at 12:21)
         return "stall"
     if tag in (b"SESSION", b"SDK") and msg.startswith(GEN_MARKS):
         return "gen"

@@ -61,17 +61,20 @@ CONTRACT = """Task contract (ignore for a plain question or conversation):
 4. Missing facts: first look in code, logs, memory and git. If the result still depends on something only the owner knows (expected behaviour, which account, money, irreversible steps), ask at once with one AskUserQuestion before doing the work. If nothing is missing, do not ask. Mid-task, never stop to wait for the owner: a choice you would mark "(Recommended)" is your answer, take it and list it in the final summary; ask mid-task only rarely (deleting files, force-push, live infra teardown, more money at risk than the task allowed, or an owner-only choice with no recommended answer), and only after everything else is done. Real money you were not asked to touch: don't, name it in the summary.
 5. Money bug: keep the failing test in the repo, with real numbers from the incident, not round ones.
 6. Big or vague task: interview the owner with AskUserQuestion, write the answers and steps to the plan file (CLAUDE.md, Orchestration), and build it in a fresh session that reads that file first.
-7. After two failed fixes in a row, stop and report what is known and a clean prompt for a new session instead of a third try."""
+7. After two failed fixes in a row, stop and report what is known and what a different approach would start from, instead of a third try of the same fix."""
 
 SYSTEM_PREFIXES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event", "[Artifact comment", "<local-command-stdout")
+# Another session or agent talking, not the owner (state-keeper.py NOT_OWNER has the same ones): no contract and no
+# "New task" brief line, but the board-child line and the context notices still apply (2026-12-28).
+PEER_PREFIXES = ("<agent-message", "<cross-session-message", "<teammate-message", "[Cross-session", "Another Claude session sent")
 # Board child (board-spec.md section 3, 2026-12-15): a session the main mind started for one chunk never asks the owner.
 # Same test as board-child.py: session_id in <BOARD_ROOT or ~/.claude/board>/children.json, or a valid marker in the prompt
 # (tasks/<slug>/task.json exists); the main mind (main.json cc_session) is never a child.
 BOARD_CHILD_LINE = (
     "Board child: this session's brief, questions and decisions go to the board (`board brief`, `board ask`), never to "
     "the chat; nothing here is asked with AskUserQuestion or a card, and \"open with the brief\" / \"ask at once\" above "
-    "mean write it on the board and keep going. Where the contract says to interview the owner, build in a fresh "
-    "session or hand him a clean prompt for a new session: put the questions on the board with `board ask`, and for a "
+    "mean write it on the board and keep going. Where the contract says to interview the owner, or build in a fresh "
+    "session: put the questions on the board with `board ask`, and for a "
     "fresh session run `board report <slug> <chunk> --status blocked --result \"needs successor: <plan file>\"`."
 )
 BOARD_MARKER = re.compile(r"^[ \t]*\[board-child task=([A-Za-z0-9._-]+) chunk=([A-Za-z0-9._-]+)\][ \t]*$", re.M)
@@ -246,7 +249,7 @@ def main():
     text = CONTRACT if own is None else own
     path = data.get("transcript_path")
     seen, last_notice = history(path, text.splitlines()[0][:60] if text else "")
-    if text:
+    if text and not head.startswith(PEER_PREFIXES):
         print(SHORT_LINE if seen else text)
         print(BRIEF_LINE)
     child = board_child(data, prompt)

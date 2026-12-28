@@ -22,7 +22,9 @@ REASON = ("Browser tabs rule: you used the owner's real Chrome (playwright-main)
           "3 Telegram tabs). Close them now with browser_close (closes every tab this session opened). Keep a tab only if "
           "the owner must act in it (login, 2FA, confirm) or asked to keep it, and then say in your closing message which "
           "tab stays and why; it stays only while this session lives (the wrapper closes it when the session ends). "
-          "Do not redo the work.")
+          "Do not redo the work. If your last message was only about tabs or this hook, give the owner your answer for this turn "
+          "again, in full: the tab note is one line at its end, never the whole message (2026-12-28: 9 sessions ended on a tab note alone "
+          "and the owner asked \"який результат\").")
 
 
 def text_of(content):

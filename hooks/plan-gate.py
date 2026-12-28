@@ -18,7 +18,7 @@ import sys
 EXEMPT = {"Explore", "Plan", "scout", "money-reviewer", "critical-reviewer", "reviewer", "verifier", "web-fetch", "claude-code-guide", "statusline-setup"}
 # A Bash write into a plan path: redirect, tee, cp/mv/install/touch target, or python open(..., 'w'); relative paths too.
 PLANS = r"""(?:^|[\s"'=/(])\.plans/"""
-BASH_WRITE = re.compile(r"""(?:>>?|\btee(?:\s+-a)?)\s*["']?[^\s"'|;&]*""" + PLANS[:-8] + r"""\.plans/"""
+BASH_WRITE = re.compile(r"""(?:>>?|\btee(?:\s+-a)?)\s*["']?(?:[^\s"'|;&]*/)?\.plans/"""
                         r"""|\b(?:cp|mv|install|touch)\b[^|;&]*""" + PLANS
                         + r"""|open\([^)]*\.plans/[^)]*['"][wa]""")
 REASON = (
