@@ -153,7 +153,7 @@ def main():
     child = board_child(data)
     if child:
         reason = (f"Board child: the owner is not asked here. Record it: `board ask {child[0]} {child[1]} --question … "
-                  "[--recommended … --why …]`, then go on with what does not depend on it.")
+                  "[--recommended … --why …]` (add `--gate` when it is about what he wants: goal, thresholds, what to build), then go on with what does not depend on it.")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
         return
     if board_lib and board_lib.unattended_goal(data):

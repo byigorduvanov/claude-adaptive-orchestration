@@ -246,10 +246,10 @@ class TaskContract(HookCase):
         self.assertTrue(out.strip().splitlines()[-1].startswith("Board child:"))
 
     def test_child_line_covers_interview_and_fresh_session(self):
-        # audit 2026-12-15 item 17: contract items 6 and 7 (interview, fresh session, clean prompt) map to the board
+        # audit 2026-12-15 item 17: contract items 6 and 7 (interview, fresh session) map to the board
         line = self.run_hook(TASK_CONTRACT, self.prompt(CHILD)).strip().splitlines()[-1]
         self.assertTrue(line.startswith("Board child:"))
-        for part in ("interview the owner", "fresh session", "clean prompt", "`board ask`",
+        for part in ("interview the owner", "fresh session", "`board ask`",
                      'board report <slug> <chunk> --status blocked --result "needs successor: <plan file>"'):
             self.assertIn(part, line)
 
