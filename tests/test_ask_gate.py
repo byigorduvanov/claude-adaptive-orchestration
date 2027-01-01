@@ -98,5 +98,20 @@ r = subprocess.run([sys.executable, HOOK], input=json.dumps(inp), capture_output
 check(r.returncode == 0 and not r.stderr, f"malformed transcript lines: exit {r.returncode}, no traceback")
 r = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
 check(r.returncode == 0 and not r.stdout, "bad input: silent exit 0")
-print(f"ask-gate: {len(cases) + 2} cases, {failures} failures")
+# an unattended goal-loop run (marker line in the first prompt) is always denied; a marker quoted inline or sent later is not
+def first_prompt(*texts):
+    fd, p = tempfile.mkstemp(suffix=".jsonl")
+    with os.fdopen(fd, "w") as f:
+        for t in texts:
+            f.write(json.dumps({"type": "user", "message": {"content": t}}) + "\n")
+    return p
+MARK = "[unattended-run goal=g1]"
+runs = [((MARK + "\nRun one goal-loop run.",), True, "marker line in the first prompt"),
+        (("<task-notification>x</task-notification>", MARK), True, "an app event before the first prompt is skipped"),
+        (("see " + MARK + " inline",), False, "marker quoted inside a line"),
+        (("зроби фічу", MARK), False, "marker in a later prompt")]
+for texts, want, what in runs:
+    code, denied = ask(first_prompt(*texts), "Which source?", ["A", "B"])
+    check(code == 0 and denied == want, f"unattended, {what}: exit {code}, denied {denied}")
+print(f"ask-gate: {len(cases) + 2 + len(runs)} cases, {failures} failures")
 sys.exit(1 if failures else 0)

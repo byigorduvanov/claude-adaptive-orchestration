@@ -13,7 +13,7 @@ The goal lives in the folder where the owner starts it, and its knowledge goes i
 - Automatically: the global rule "Big goals" and this skill's description trigger on a big goal ("зроби до кінця", "за ніч", "100 штук", "доведи що заробляє", multi-day work).
 - Explicitly: the owner says "ціль: …", "запусти як ціль", or `/goal-loop`.
 - On automatic detection, the first intake question is "Робити це як довгу ціль із циклом, чи один раз зараз?". An ordinary task never turns into a loop without his yes.
-- A goal for a work folder that the owner gives in `~/work/Claude-AI` goes through the main mind (skill `main-mind`): it does the intake of section 1 in that chat (its own AskUserQuestion is allowed), the goal file is written in the work folder's `.plans/goals/`, the main mind creates the engine on a turn the owner typed, the runs are unattended, and the goal shows on the board.
+- A goal for a work folder that the owner gives in the assistant folder: that chat does the intake of section 1, the goal file is written in the work folder's `.plans/goals/`, the engine is created there on a turn the owner typed, the runs are unattended.
 
 ## 1. Intake (the session where the owner states the goal)
 1. Look first:

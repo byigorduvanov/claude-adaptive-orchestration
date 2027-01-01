@@ -105,7 +105,6 @@ for prompt, what in (
     ("Docs research, read-only, no code changes. Question, per venue: is there a minimum notional? Return at most 20 lines.", "docs research, no code changes"),
     ("You are a translation checker. Compare two translations and report every error. Do not rewrite style. Output at most 25 lines. Do not edit any files.", "'do not edit any files' at the end"),
     ("Research only, a gap-filling pass over a cloned repo at /var/folders/x/repo. Never install, build or run anything. Write no files, no subagents.", "research only, write no files"),
-    ("[board-child task=x chunk=prod0] STRICTLY READ-ONLY on prod: read code, logs, metrics. No config change, no restart, no deploy.", "board child, strictly read-only"),
     ("You are a read-only reader of session digests. Read every digest listed. Read-only, except the one output file named below.\nWrite one TSV line per session to the output file /tmp/si/batch-8.out.md.", "its only file is a report in /tmp"),
     ("Research task (read-only, web only; do not sign up anywhere).\nOutput: write the full table to /w/.plans/agensi/b.md (create the folder if needed).", "its only file is a report in .plans"),
     ("Read-only inventory, change nothing. Output per repo: push interval, build/test commands, commit 3ff7e23 or later.", "nouns that look like orders"),

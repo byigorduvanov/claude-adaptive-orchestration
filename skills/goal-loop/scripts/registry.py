@@ -8,21 +8,13 @@ File: ~/.claude/goals/registry.json (machine) + registry.md (human view, regener
   registry.py unlock <slug>
   registry.py rm <slug>           (archive-free removal of a finished/test goal line)
 """
-import argparse, json, os, sys, time, datetime, subprocess
+import argparse, json, os, sys, time, datetime
 D = os.path.expanduser('~/.claude/goals'); J = os.path.join(D, 'registry.json'); M = os.path.join(D, 'registry.md')
 ACTIVE = {'running', 'waiting-owner', 'gate', 'paused'}
 
 def load():
     try: return json.load(open(J))
     except Exception: return {}
-
-def refresh_board():
-    # best-effort: regenerate the owner's board page; never affects exit code or output
-    try:
-        subprocess.run([sys.executable, os.path.expanduser('~/.claude/skills/main-mind/scripts/board.py'), 'html'],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-    except BaseException as ex:
-        if isinstance(ex, (KeyboardInterrupt, SystemExit)): raise
 
 def save(r):
     os.makedirs(D, exist_ok=True)
@@ -32,7 +24,6 @@ def save(r):
     for k, v in sorted(r.items(), key=lambda kv: kv[1].get('updated', ''), reverse=True):
         lines.append(f"| {k} | {v.get('folder','')} | {v.get('status','')} | {v.get('stage','')} | {v.get('progress','')} | {v.get('cadence','')} | {v.get('updated','')} | {v.get('note','')} |")
     open(M, 'w').write('\n'.join(lines) + '\n')
-    refresh_board()
 
 def now(): return datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
 

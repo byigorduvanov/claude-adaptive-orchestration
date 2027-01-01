@@ -131,6 +131,17 @@ r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "fix this
 if "trade id" not in r.stdout or BRIEF not in r.stdout:
     failures += 1
     print("FAIL moved into a folder with its own contract: got", repr(r.stdout[:60]))
-EXTRA = 2
+# over the limit an unattended goal-loop run gets its own notice; an ordinary chat gets the save notice
+for first, want in (("[unattended-run goal=g1]\nRun one goal-loop run.", True), ("see [unattended-run goal=g1] inline", False)):
+    p = tempfile.mkstemp(suffix=".jsonl")[1]
+    with open(p, "w") as f:
+        f.write(json.dumps({"type": "user", "message": {"content": first}}) + "\n")
+        f.write(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 419000}}}, separators=(",", ":")) + "\n")
+    env = {k: v for k, v in os.environ.items() if k != "TASK_CONTRACT_CONTEXT_LIMIT"}
+    r = subprocess.run([sys.executable, HOOK], input=json.dumps({"prompt": "далі", "transcript_path": p}), capture_output=True, text=True, env=env)
+    if ("Unattended run (goal g1)" in r.stdout) != want or "over the owner's" not in r.stdout or r.stderr:
+        failures += 1
+        print("FAIL unattended", want, repr(r.stdout[-200:]), r.stderr[-200:])
+EXTRA = 4
 print(f"{len(CASES) + len(CTX) + len(OWN) + len(ONCE) + EXTRA} cases, {failures} failures")
 sys.exit(1 if failures else 0)

@@ -76,7 +76,7 @@ REPORT_PATH = re.compile(r"^(?:/private)?/tmp/|(?:^|/)\.plans/")
 
 def reads_only(prompt):
     """The prompt calls the whole task read-only and orders no write besides a report in /tmp or .plans/."""
-    text = re.sub(r"^\s*\[board-child[^\]]*\]\s*", "", prompt or "")
+    text = prompt or ""
     banned = any(not NOT_BAN.match(text[m.end():]) for m in BANNED.finditer(text))
     if not (banned or DECLARED.search(text[:HEAD])) or WRITER_ROLE.search(text):
         return False
