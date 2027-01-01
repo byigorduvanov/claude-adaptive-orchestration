@@ -25,6 +25,9 @@ How it decides:
   its own Bash calls, so the push it was told to run is still gated there.
 - A heredoc body is checked as a script only when a shell is in the same call (`bash <<EOF`, `cat <<EOF | ssh box`);
   otherwise it is text (a commit message via `-F -` or `$(cat <<'EOF' …)`).
+- Redirections are not words: the operator ends the word before it (`-f>log`), its target is dropped, and the command
+  goes on after it (`git >log push -f`). `<<` inside `((…))`, `$((…))`, `$[…]`, `${…}` or `a[…]=` is a shift, not a
+  heredoc; `((…` closed by anything but `))` is a nested subshell, as in bash (2027-01-01).
 - Anything the scanner can't follow (unbalanced quotes or parens) goes through the cut-everywhere check (`crude`),
   which is stricter, never looser.
 Written 2026-11-28 by two sessions: the quote-aware scanner from the "Дозволяти без запитання" session, merged with
@@ -57,6 +60,11 @@ HEREDOC_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "ssh", "mosh", "su
 # git itself runs a string for these: `submodule foreach '…'`, `rebase --exec '…'`, `bisect run`, `-c alias.x='!…'`.
 GIT_STRING_ARGS = re.compile(r"^(foreach|--exec(=.*)?|-x|run|filter-branch|.*alias\..*)$")
 FORCE_TOKEN = re.compile(r"(?:^|[\s'\"])(?:-f\b|--force(?!-with-lease|-if-includes|-w|-i)|--mir|-[A-Za-z0-9]*f[A-Za-z0-9]*\b|\+[^\s%])")
+# A redirection operator (not `<<`, `<<<`, `<(`, `>(`), with the zsh spellings (`>>|`, `&>|`).
+REDIR = re.compile(r"&>>?\|?|>>?&?\|?|<[&>]?")
+REDIR_FD = re.compile(r"[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\}")
+REDIR_TEXT = re.compile(r"&>>?\|?|>>?[&|]?|<[&>]|(?<!<)<(?![<(])")
+HEREDOC_DELIM = re.compile(r"(?:\\.|'[^']*'|\"[^\"]*\"|[^\s;|&()<>'\"\\])*", re.S)
 SHELL_CHARS = re.compile(r"[\s;|&()`$]")
 REASON = ("Force-push without a lease: other people push to these repos and a plain force overwrites their commits. "
           "Run `git fetch`, check nobody pushed since, then push with `--force-with-lease=<branch>:<sha you fetched>` "
@@ -94,14 +102,22 @@ def forcing(args):
     return False
 
 
+def git_split(w):
+    """w[0] is git: (index of its subcommand, the values of its global `-c key=value` options)."""
+    i, conf = 1, []
+    while i < len(w) and w[i].startswith("-"):
+        if w[i] == "-c":
+            conf += w[i + 1:i + 2]
+        opt = w[i].split("=", 1)[0]
+        i += 2 if (opt in GIT_OPTS_WITH_ARG and "=" not in w[i]) else 1
+    return i, conf
+
+
 def git_push_forces(w):
     """w[0] is git (or the `git-push` binary): True when its subcommand is `push` and the push forces."""
     if base(w[0]) == "git-push":
         return forcing(w[1:])
-    i = 1
-    while i < len(w) and w[i].startswith("-"):
-        opt = w[i].split("=", 1)[0]
-        i += 2 if (opt in GIT_OPTS_WITH_ARG and "=" not in w[i]) else 1
+    i = git_split(w)[0]
     return i < len(w) and w[i] == "push" and forcing(w[i + 1:])
 
 
@@ -139,6 +155,58 @@ class Scanner:
         self.pending = []
         return i
 
+    def span(self, i, opener, closer):
+        """i is just after an opening bracket. Index of the bracket that closes it, quotes skipped.
+
+        Raises when none does (a syntax error in the shell too): going on would rescan the rest at every opener."""
+        t, n = self.t, self.n
+        depth = 1
+        while i < n:
+            c = t[i]
+            if c == "\\":
+                i += 1
+            elif c == "'":
+                i = t.find("'", i + 1)
+                if i == -1:
+                    break
+            elif c == '"':
+                i += 1
+                while i < n and t[i] != '"':
+                    i += 2 if t[i] == "\\" else 1
+            elif c == closer:
+                depth -= 1
+                if not depth:
+                    return i
+            elif c == opener and (c != "{" or t[i - 1] == "$"):
+                depth += 1
+            i += 1
+        raise ValueError("unbalanced " + closer)
+
+    def math_end(self, i):
+        """i is just after `((`. Index of its `))`, or -1 when this is a nested subshell (bash decides the same way)."""
+        j = self.span(i, "(", ")")
+        return j if self.t[j + 1:j + 2] == ")" else -1
+
+    def inside(self, i, end):
+        """Follow the `$(…)` and backticks between i and end; the rest is arithmetic or an expansion, not commands."""
+        t = self.t
+        while i < end:
+            if t[i] == "`" or t.startswith("$(", i):
+                i = self.subst(i)
+            else:
+                i += 2 if t[i] == "\\" else 1
+        return max(i, end)
+
+    def subst(self, i):
+        """i is at `$(`, `$((` or a backtick. Returns the index after it."""
+        if self.t[i] == "`":
+            return self.commands(i + 1, "`")
+        if self.t.startswith("$((", i):
+            end = self.math_end(i + 3)
+            if end != -1:
+                return self.inside(i + 3, end + 2)
+        return self.commands(i + 2, ")")
+
     def dquote(self, i):
         """i is just after the opening quote. Returns (text, index after the closing quote)."""
         t, n = self.t, self.n
@@ -150,11 +218,8 @@ class Scanner:
                 i += 2
             elif c == '"':
                 return "".join(out), i + 1
-            elif c == "$" and t[i + 1:i + 2] == "(":
-                i = self.commands(i + 2, ")")
-                out.append("$()")
-            elif c == "`":
-                i = self.commands(i + 1, "`")
+            elif c == "`" or (c == "$" and t[i + 1:i + 2] == "("):
+                i = self.subst(i)
                 out.append("$()")
             else:
                 out.append(c)
@@ -166,19 +231,33 @@ class Scanner:
         t, n = self.t, self.n
         words = []
         buf = None
+        here = []  # `<<<` words, kept (with the `<<<`) at the end of their command
+        target = ""  # the next word belongs to a redirection: ">" is dropped, "<<<" goes to `here`
 
         def end_word():
-            nonlocal buf
+            nonlocal buf, target
             if buf is not None:
-                words.append("".join(buf))
+                if not target:
+                    words.append("".join(buf))
+                elif target == "<<<":
+                    here.append("<<<" + "".join(buf))
                 buf = None
+                target = ""
 
         def end_cmd():
-            nonlocal words
+            nonlocal words, here, target
             end_word()
-            if words:
-                self.cmds.append(words)
-            words = []
+            if words or here:
+                self.cmds.append(words + here)
+            words, here, target = [], [], ""
+
+        def redirect(kind):
+            """An operator ends the word before it; a word that is only a file descriptor belongs to the operator."""
+            nonlocal buf, target
+            if buf and REDIR_FD.fullmatch("".join(buf)):
+                buf = None
+            end_word()
+            target = kind
 
         def add(s):
             nonlocal buf
@@ -204,8 +283,13 @@ class Scanner:
                 s, i = self.dquote(i + 1)
                 add(s)
             elif c == "$" and t[i + 1:i + 2] == "(":
-                i = self.commands(i + 2, ")")
+                i = self.subst(i)
                 add("$()")
+            elif c == "$" and t[i + 1:i + 2] in ("{", "["):
+                end = self.span(i + 2, t[i + 1], "}" if t[i + 1] == "{" else "]")
+                j = self.inside(i + 2, end + 1)
+                add(t[i:j])
+                i = j
             elif c == "$" and t[i + 1:i + 2] in ("'", '"'):
                 i += 1  # $'…' / $"…": the quote branch reads it
             elif c == "`":
@@ -221,7 +305,8 @@ class Scanner:
                 i += 1  # a `case` pattern
             elif c == "(":
                 end_cmd()
-                i = self.commands(i + 1, ")")
+                end = self.math_end(i + 2) if t[i + 1:i + 2] == "(" else -1
+                i = self.commands(i + 1, ")") if end == -1 else self.inside(i + 2, end + 2)
             elif c in " \t":
                 end_word()
                 i += 1
@@ -230,9 +315,10 @@ class Scanner:
                 i += 1
                 if self.pending:
                     i = self.heredocs(i)
-            elif c == "&" and (t[i + 1:i + 2] == ">" or (buf and buf[-1][-1:] in ("<", ">"))):
-                add(c)  # `&>file`, `2>&1`: a redirection, not a separator
-                i += 1
+            elif c == "&" and t[i + 1:i + 2] == ">":
+                end_word()
+                target = ">"
+                i = REDIR.match(t, i).end()
             elif c in ";|&":
                 end_cmd()
                 i += 1
@@ -240,22 +326,32 @@ class Scanner:
                 j = t.find("\n", i)
                 i = n if j == -1 else j
             elif c == "<" and t[i:i + 3] == "<<<":
-                add("<<<")
+                redirect("<<<")
                 i += 3
             elif c == "<" and t[i:i + 2] == "<<":
+                if buf and re.match(r"[A-Za-z_]\w*\[", "".join(buf)) and re.match(r"[^\]\n]*\]\+?=", t[i:i + 200]):
+                    add("<<")  # `a[1<<2]=5`
+                    i += 2
+                    continue
+                redirect("")
                 i += 2
                 strip = t[i:i + 1] == "-"
                 if strip:
                     i += 1
                 while i < n and t[i] in " \t":
                     i += 1
-                j = i
-                while j < n and t[j] not in " \t\n;|&()<>":
-                    j += 1
-                delim = re.sub(r"[\\'\"]", "", t[i:j])
+                j = HEREDOC_DELIM.match(t, i).end()
+                delim = re.sub(r"\$(?=['\"])|[\\'\"]", "", t[i:j])
                 if delim:
                     self.pending.append((delim, strip))
                 i = j
+            elif c in "<>" and t[i + 1:i + 2] == "(":  # `<(…)`, `>(…)`: a word, unless it is a redirection's target
+                end_word()
+                i = self.commands(i + 2, ")")
+                add("<()")
+            elif c in "<>":
+                redirect(">")
+                i = REDIR.match(t, i).end()
             else:
                 add(c)
                 i += 1
@@ -273,7 +369,12 @@ def crude_words(segment):
 
 
 def crude(cmd, depth=0):
-    """Cut at every operator, quoted or not. Stricter; used where the scanner can't be trusted."""
+    """Cut at every operator, quoted or not. Stricter; used where the scanner can't be trusted. Redirection operators
+    are also tried as spaces, so a flag glued to one (`-f>log`, `2>&1 -f`) is still a word."""
+    return crude_cut(cmd, depth) or crude_cut(REDIR_TEXT.sub(" ", cmd), depth)
+
+
+def crude_cut(cmd, depth):
     if depth > 3:
         return bool(re.search(r"\bpush\b", cmd) and FORCE_TOKEN.search(cmd))  # fail closed
     for seg in SPLIT.split(cmd):
@@ -309,6 +410,12 @@ def command_forces(w, depth):
     for j, x in enumerate(w):
         if base(x) in ("git", "git-push") and git_push_forces(w[j:]):
             return True
+        if base(x) == "git":  # git runs some `-c` values: core.pager, core.sshCommand, alias.x='!…', alias.x='push -f'
+            for key, _, v in (a.partition("=") for a in git_split(w[j:])[1]):
+                if key.lower().startswith("alias.") and not v.startswith("!"):
+                    v = "git " + v
+                if SHELL_CHARS.search(v) and check(v.lstrip("!"), depth + 1):
+                    return True
     for j, x in enumerate(w):
         if base(x) in STRING_RUNNERS or (base(x) == "git" and any(GIT_STRING_ARGS.match(a.split("=", 1)[0]) or ".alias." in a or "alias." in a for a in w[j + 1:])):
             rest = w[j + 1:]
@@ -335,7 +442,7 @@ def stdin_script(cmds, depth):
 
 
 def check(cmd, depth=0):
-    if "push" not in re.sub(r"[\\'\"]", "", cmd):
+    if "push" not in re.sub(r"\\\n|[\\'\"]", "", cmd):
         return False
     if depth > 4:
         return crude(cmd)

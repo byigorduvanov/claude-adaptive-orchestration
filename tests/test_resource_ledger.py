@@ -308,28 +308,155 @@ fakes(ps="", docker="")
 code, out = hook({"hook_event_name": "SessionStart", "session_id": "S20", "cwd": "/w"})
 check(ctx(out) == "", f"full swap and Docker waste alone: silent: {ctx(out)!r}")
 
-# Orphaned Playwright headless browsers are terminated by the scan; the owner's own Chrome, live clients,
-# helpers and fresh orphans are left alone.
+# Orphaned Playwright headless browsers are terminated by the scan only when they are forgotten (owner 2027-01-01):
+# the session that started them is gone or quiet for 2+ hours; with an unknown starter, older than 2 hours.
+# The owner's own Chrome, live clients, helpers and fresh orphans are left alone. Fake process table, no real kill.
 PROF = "--user-data-dir=/var/folders/tp/x/T/playwright_chromiumdev_profile-Th1pE4"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 HELPER = "/Applications/Google Chrome.app/Contents/Frameworks/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
-ps_txt = (f"9001 1 13:11 16016 {CHROME} --disable-field-trial-config --headless {PROF} --remote-debugging-pipe about:blank\n"
-          f"9002 777 05:00 16016 {CHROME} --headless {PROF} --remote-debugging-pipe about:blank\n"
-          f"9003 1 13:11 9000 {HELPER} --type=renderer --headless {PROF}\n"
-          f"9004 1 00:30 16016 {CHROME} --headless {PROF} --remote-debugging-pipe about:blank\n"
-          f"9005 1 03-01:00:00 300000 {CHROME} --user-data-dir=/Users/x/Library/Application Support/Google/Chrome\n"
-          f"9006 1 20:00 12000 /Users/x/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-mac/headless_shell --headless {PROF.replace('Th1pE4', 'Ab12Cd')} --remote-debugging-pipe\n"
-          f"9007 1 20:00 12000 {CHROME} {PROF.replace('Th1pE4', 'Headful')} --remote-debugging-pipe about:blank\n")
+HL = f"{CHROME} --disable-field-trial-config --headless {PROF} --remote-debugging-pipe about:blank"
 killed = os.path.join(fake, "killed.txt")
-if os.path.exists(killed):
-    os.remove(killed)
-fakes(ps=ps_txt, docker="")
-code, out = hook({"hook_event_name": "SessionStart", "session_id": "S21", "cwd": "/w"})
-got = open(killed).read().split() if os.path.exists(killed) else []
-check(got == ["9001", "9006"], f"headless orphans (Chrome, headless_shell) reaped; live/helper/fresh/owner/headful left: {got}")
-check(ctx(out).startswith("Terminated 2 orphaned headless browser") and "Per CLAUDE.md" not in ctx(out),
-      f"reap-only notice is one line: {ctx(out)!r}")
-fakes(ps="", docker="")
+home = os.path.join(tmp, "home")
+SID = {k: f"{i:08d}-0000-4000-8000-000000000000" for i, k in enumerate(("live", "quiet", "busy_agents", "no_transcript", "me", "day_old"), 1)}
+
+
+def session_file(name, age_s, sub_age_s=None):
+    d = os.path.join(home, ".claude", "projects", "-w")
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, SID[name] + ".jsonl")
+    open(f, "w").close()
+    os.utime(f, (time.time() - age_s,) * 2)
+    if sub_age_s is not None:
+        os.makedirs(os.path.join(d, SID[name], "subagents"), exist_ok=True)
+        g = os.path.join(d, SID[name], "subagents", "agent-1.jsonl")
+        open(g, "w").close()
+        os.utime(g, (time.time() - sub_age_s,) * 2)
+
+
+session_file("live", 60); session_file("quiet", 3 * 3600); session_file("busy_agents", 3 * 3600, 30); session_file("me", 3 * 3600); session_file("day_old", 30 * 3600)
+
+
+def fake_env(**by_pid):
+    with open(os.path.join(fake, "env.txt"), "w") as f:
+        for pid, text in by_pid.items():
+            f.write(f"{pid[1:]} {text}\n")
+
+
+def reap(ps, sid="S21", **by_pid):
+    """(pids the scan signalled, its message) for a fake process table and fake process environments."""
+    if os.path.exists(killed):
+        os.remove(killed)
+    fakes(ps=ps, docker="")
+    fake_env(**by_pid)
+    old = env.get("HOME")
+    env["HOME"] = home
+    try:
+        out = hook({"hook_event_name": "SessionStart", "session_id": sid, "cwd": "/w"})[1]
+    finally:
+        env["HOME"] = old
+    return (open(killed).read().split() if os.path.exists(killed) else []), ctx(out)
+
+
+def of(name, more=""):
+    return f"HOME=/Users/x CLAUDECODE=1 CLAUDE_CODE_SESSION_ID={SID[name]} {more}"
+
+
+got, c = reap(f"9001 1 03:11:00 16016 {HL}\n"
+              f"9002 777 05:00:00 16016 {HL}\n"
+              f"9003 1 03:11:00 9000 {HELPER} --type=renderer --headless {PROF}\n"
+              f"9004 1 00:30 16016 {HL}\n"
+              f"9005 1 03-01:00:00 300000 {CHROME} --user-data-dir=/Users/x/Library/Application Support/Google/Chrome\n"
+              f"9006 1 02:20:00 12000 /Users/x/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-mac/headless_shell --headless {PROF.replace('Th1pE4', 'Ab12Cd')} --remote-debugging-pipe\n"
+              f"9007 1 05:00:00 12000 {CHROME} {PROF.replace('Th1pE4', 'Headful')} --remote-debugging-pipe about:blank\n")
+check(got == ["9001", "9006"], f"unknown starter, parent dead, 2+ h: reaped; live/helper/fresh/owner/headful left: {got}")
+check(c.startswith("Terminated 2 orphaned headless browser") and "Per CLAUDE.md" not in c, f"reap-only notice is one line: {c!r}")
+got, c = reap(f"9001 1 01:50:00 16016 {HL}\n")
+check(got == [] and c == "", f"unknown starter, under 2 h: left and not mentioned: {got} {c!r}")
+got, c = reap(f"9001 1 05:00:00 16016 {HL}\n", p9001=of("live"))
+check(got == [] and c == "", f"the starting session is active: left and not mentioned, however old: {got} {c!r}")
+got, c = reap(f"9001 1 13:11 16016 {HL}\n", p9001=of("quiet"))
+check(got == ["9001"], f"the starting session is quiet for 3 h: reaped: {got}")
+got, c = reap(f"9001 1 05:00:00 16016 {HL}\n", p9001=of("busy_agents"))
+check(got == [], f"the session's subagent is working: left: {got}")
+got, c = reap(f"9001 1 05:00:00 16016 {HL}\n", sid=SID["me"], p9001=of("me"))
+check(got == [], f"this session's own browser after a resume (old transcript): left: {got}")
+got, c = reap(f"9001 1 01:00:00 16016 {HL}\n9011 1 05:00:00 16016 {HL}\n", p9001=of("no_transcript"), p9011=of("no_transcript"))
+check(got == ["9011"], f"a session id with no transcript is an unknown starter: only past 2 h: {got}")
+got, c = reap(f"9001 1 00:20:00 16016 {HL}\n699 1 05:00:00 9000 /Applications/Claude.app/x/claude --output-format stream-json\n",
+              p9001=of("quiet", "CLAUDE_CODE_MESSAGING_SOCKET=/tmp/cc-socks/699.sock"))
+check(got == [], f"young browser of a running Claude process whose session id changed (/clear): left: {got}")
+got, c = reap(f"9001 1 03:00:00 16016 {HL}\n699 1 05:00:00 9000 /Applications/Claude.app/x/claude --output-format stream-json\n",
+              p9001=of("quiet", "CLAUDE_PID=699"))
+check(got == [], f"open session quiet for 3 h (it waits for an answer or a long job): left: {got}")
+got, c = reap(f"9001 1 31:00:00 16016 {HL}\n699 1 40:00:00 9000 /Users/x/Library/Application Support/Claude/a/claude --args-from-env\n",
+              p9001=of("day_old", "CLAUDE_PID=699"))
+check(got == ["9001"], f"open session silent for over a day: reaped: {got}")
+got, c = reap(f"9001 1 03:00:00 16016 {HL}\n699 1 05:00:00 9000 /Users/x/Library/Application Support/Claude/a/claude --args-from-env\n",
+              p9001=of("quiet", "CLAUDE_PID=699"))
+check(got == [], f"the same for a desktop-app session: left: {got}")
+# the ledger knows the starter even when the environment does not
+def ledger_row(rid, pid, age_s, transcript):
+    with open(env["RESOURCE_LEDGER"], "a") as f:
+        f.write(json.dumps({"ev": "launch", "id": rid, "kind": "process", "cmd": "node shot.js", "cwd": "/w", "session": "SX", "transcript": transcript,
+                            "check": {"pids": [[pid, time.time() - age_s]]}, "stop": f"kill {pid}", "restore": "x", "t": time.time() - age_s}) + "\n")
+ledger_row("r-hl1", 9021, 3 * 3600, tr_new)
+got, c = reap(f"9021 1 03:00:00 16016 {HL}\n")
+check(got == [], f"ledger: owner session active: left: {got}")
+ledger_row("r-hl2", 9022, 3 * 3600, tr_old)
+cli("keep", "r-hl2", "--why", "long soak", "--for", "2h", sid="SX")
+got, c = reap(f"9022 1 03:00:00 16016 {HL}\n")
+check(got == [], f"ledger: kept: left: {got}")
+cli("forget", "r-hl1"); cli("forget", "r-hl2")
+
+# Other leftovers are only reported, each marked so that a live session's or the owner's own process is not stopped.
+SNAP = "/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-9.sh && eval 'node job.js'"
+got, c = reap(f"9101 1 03:00:00 3312 {SNAP} a\n9102 1 03:00:00 3312 {SNAP} b\n9103 1 01:00:00 3312 {SNAP} c\n"
+              "9104 1 05:00:00 3312 node /Users/x/blog/server.js\n"
+              "9105 1 05:00:00 3312 python3 -c from multiprocessing.spawn import spawn_main; spawn_main(1)\n",
+              p9101=of("quiet"), p9102=of("live"), p9104="HOME=/Users/x TERM_PROGRAM=Apple_Terminal", p9105=of("live"))
+by = {pid: next((l for l in c.splitlines() if pid in l), "") for pid in ("9101", "9102", "9103", "9104", "9105")}
+check(got == [], "only headless browsers are stopped by the hook itself")
+check("FORGOTTEN" in by["9101"], f"shell of a quiet session: FORGOTTEN: {by['9101']!r}")
+check(by["9102"] and "FORGOTTEN" not in by["9102"], f"shell of a live session: not marked: {by['9102']!r}")
+check(by["9103"] and "FORGOTTEN" not in by["9103"], f"unknown starter, 1 h: not marked: {by['9103']!r}")
+check("FORGOTTEN" not in by["9104"], f"the owner's own server: not marked: {by['9104']!r}")
+check("FORGOTTEN" not in by["9105"], f"pool worker of a live session: not marked: {by['9105']!r}")
+last = c.splitlines()[-1]
+check("Never remove" not in last and "after the owner's yes" not in last and "FORGOTTEN" in last and "only name" in last and len(last) < 620,
+      f"closing note: forgotten leftovers stopped and reported, the owner's programs only named, short: {len(last)} {last!r}")
+fake_env()
+fakes(ps="9104 1 05:00:00 3312 node /Users/x/blog/server.js\n", lsof="p9104\nn127.0.0.1:4000\n")
+fake_env(p9104="HOME=/Users/x TERM_PROGRAM=Apple_Terminal")
+c = cli("scan")[1]
+check("server pid 9104" in c and "FORGOTTEN" not in next(l for l in c.splitlines() if "9104" in l), f"the owner's server is named, not marked: {c!r}")
+fake_env()
+fakes(ps="", docker="", lsof="")
+
+# The real environment read and the real signal, on children this test starts itself; the process table is cut down to them.
+import signal
+def orphan_child(name):
+    code = ("import os,sys,subprocess\n"
+            "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)','--headless',sys.argv[1]],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\nprint(p.pid)")
+    e = dict(os.environ, HOME=home, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID=SID[name])
+    e.pop("CLAUDE_PID", None); e.pop("CLAUDE_CODE_MESSAGING_SOCKET", None)
+    return int(subprocess.run([sys.executable, "-c", code, PROF], capture_output=True, text=True, env=e).stdout)
+kids = {n: orphan_child(n) for n in ("quiet", "live")}
+saved = {k: os.environ.get(k) for k in ("HOME", "RESOURCE_FAKE_DIR")}
+os.environ["HOME"] = home; os.environ.pop("RESOURCE_FAKE_DIR", None)
+try:
+    probe = rl.Probe()
+    probe._ps = [dict(p, age=300) for p in rl.Probe().ps() if p["pid"] in kids.values()]
+    check(len(probe._ps) == 2 and all(p["ppid"] == 1 for p in probe._ps), f"both test children are orphans: {probe._ps}")
+    done = [p["pid"] for p in rl.reap_headless(probe, {}, time.time())]
+    check(done == [kids["quiet"]], f"real processes: only the quiet session's child is signalled: {done} of {kids}")
+finally:
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    for pid in kids.values():
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 # ---- shared Docker VM: keep expiry re-reminds, foreign containers hold the VM reminder, users are recorded ----
 import datetime as _dt
@@ -457,5 +584,9 @@ check("- STALE" not in msg, f"no keep, quiet 40 min: not STALE yet: {msg!r}")
 fakes(ps="", docker="")
 
 check(rl.parse_etime("03-19:49:26") == 3 * 86400 + 19 * 3600 + 49 * 60 + 26 and rl.parse_etime("05:24") == 324, "etime parse")
+for cmd, want in (("/Users/x/Library/Application Support/Claude/claude-code/a/claude.app/Contents/MacOS/claude --args-from-env", True),
+                  ("claude -p hi", True), ("/Applications/Claude.app/Contents/MacOS/Claude", False),
+                  ("node /Users/x/Library/Application Support/Claude/claude", False)):
+    check(rl.Probe.is_claude(cmd) is want if hasattr(rl, "Probe") else False, f"claude session process: {cmd}")
 print(f"resource-ledger: {count} cases, {failures} failures")
 sys.exit(1 if failures else 0)

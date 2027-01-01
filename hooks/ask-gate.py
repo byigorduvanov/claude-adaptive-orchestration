@@ -7,7 +7,7 @@ Recommended option were 6, 4 and 4 in the weeks to 2026-11-17, 11-23 and 11-28 (
 
 Mid-task = after the first file edit since the owner's latest prompt, or after MID_ASK_CALLS tool calls
 (same definition as setup-self-improve/scripts/collect.py; measured: up-front questions came after 2-10 calls).
-Allowed even mid-task: questions about the rule's exceptions (deletion, force-push, live infra teardown,
+Allowed even mid-task: questions about the rule's exceptions (deletion, a protected server; the words force-push and teardown still pass too,
 order size / more money at risk) and anything about live trading or payouts; those words in the question or
 options let it through. It errs toward letting a money question through: a wrong deny there costs more than a
 needless question.
@@ -51,7 +51,7 @@ TAG = re.compile(r"<(system-reminder)>.*?</\1>", re.S)
 REASON = (
     "Mid-task question with a (Recommended) option: CLAUDE.md \"Questions go up front\" says that option is already "
     "your answer. Take it, keep working, and list it in the final summary as \"decided X because Y\" so the owner can "
-    "reverse it. Ask mid-task only for deletion, force-push, live infra teardown or more money at risk; if this is "
+    "reverse it. Ask mid-task only for deleting his personal files, a protected server, more money at risk, or what he wants (goal, thresholds, what to build); if this is "
     "one of those, name it in the question and ask again."
 )
 UNATTENDED_REASON = (

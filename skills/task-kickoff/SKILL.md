@@ -53,7 +53,7 @@ The owner never answers the same thing twice. Big task → the answers and defau
 
 ## 5. Work to the end; a mid-task question must pass this test
 Not covered by the brief, the answers or memory, AND you cannot check it yourself, AND it is missing access (a login,
-a key, a permission) or ask-first in CLAUDE.md: deleting his files, tearing down live infra, more money at risk than
+a key, a permission) or ask-first in CLAUDE.md: deleting his personal files, a server on the protected list, more money at risk than
 the task allowed, or a choice about what he wants (the goal, thresholds, what to build or show). In the assistant folder, sending or
 paying in his name always waits for his yes (its own CLAUDE.md). Deploys, restarts and probes are no-ask.
 Otherwise decide, write "вирішив X, бо Y", keep going.

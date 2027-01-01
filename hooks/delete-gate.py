@@ -16,6 +16,9 @@ The hook never asks the owner. It answers the session with `deny` and a reason w
 Ids that count: those inside the `terminate-instances` commands (option values like --query skipped); when one hides
 in a string, variable, heredoc, alias or a pipe into a shell, every id in the whole call counts. A command word the
 shell builds (`terminate-${X}`, `$'\x74…'`) is refused. A mention (grep, git, echo nobody runs) is not a teardown.
+`cancel-spot-fleet-requests` and `delete-fleets` with `--terminate-instances` are refused (2027-01-01): they terminate
+instances whose ids are not in the command, so the list cannot be checked; `--no-terminate-instances` goes through.
+A string git itself runs (`-c core.pager=…`, `rebase --exec`, `GIT_PAGER=…`) is a command, not a mention.
 This guards against mistakes, not against someone hiding a terminate on purpose.
 Not seen: terminations from Python (boto3) or other SDKs, the console, a script file run by name.
 """
@@ -65,6 +68,66 @@ SCOPED_HIDDEN = re.compile(r"\$|`|\{|(?<![\w-])(xargs|parallel)(?![\w-])|file://
 HOLDS_COMMAND = re.compile(r"[\s;|&]")  # a string argument that holds a command line (not a file name)
 OPT_VALUE = {"--query", "--output", "--region", "--profile", "--color", "--cli-read-timeout", "--cli-connect-timeout"}
 
+FLEET = re.compile(r"(?<![\w-])(?:cancel-spot-fleet-requests|delete-fleets)(?![\w-])")
+# git subcommands that run a string or a program they are given; none of them takes a message text
+GIT_RUNS = {"config", "submodule", "rebase", "bisect", "filter-branch", "difftool", "clone", "fetch", "pull", "push",
+            "ls-remote", "archive"}
+
+
+def is_teardown(x):
+    return "terminate-instances" in x or bool(FLEET.search(x))
+
+
+def shell_reads_text(cmds, fpg):
+    # a bare `.` is `source` only as the command word: `grep -rn '…' .` names a folder
+    return any(fpg.base(x) in (fpg.STDIN_SHELLS - {"sudo", "su"}) | {"alias", "function", "eval", "source"}
+               or x == "." and i == after_env(w) for w in cmds for i, x in enumerate(w))
+
+
+def after_env(w):
+    """Index of the command word: a leading `{` and `X=…` assignments skipped."""
+    k = 0
+    while k < len(w) and (w[k] == "{" or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[k], re.S)):
+        k += 1
+    return k
+
+
+def git_runs_it(w, fpg):
+    """w[0] is git: the teardown text sits where git runs it, not in a message or a search pattern."""
+    i, conf = fpg.git_split(w)
+    return (any(is_teardown(x) for x in conf) or w[i:i + 1] and w[i] in GIT_RUNS or any("alias." in x for x in w)
+            or any(x.startswith(("-O", "--open-files-in-pager")) and is_teardown(x) for x in w[i:]))
+
+
+def is_mention(w, shell_reads, fpg):
+    """grep, a commit message, an echo nobody runs."""
+    k = after_env(w)
+    if k == len(w) or shell_reads or fpg.base(w[k]) not in TEXT_CMDS or fpg.base(w[k]) in fpg.STRING_RUNNERS:
+        return False
+    if any(is_teardown(x) and re.match(r"(GIT_)?(SEQUENCE_)?(PAGER|EDITOR|ASKPASS)=|VISUAL=|LESSOPEN=|"
+                                       r"GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|PROXY_COMMAND|CONFIG_\w+)=", x) for x in w[:k]):
+        return False  # the program runs this variable
+    return not (fpg.base(w[k]) == "git" and git_runs_it(w[k:], fpg))
+
+
+def fleet_kills(cmds, bodies, fpg):
+    """A fleet cancel in the call also terminates the fleet's instances (or reads its options from a file)."""
+    def text_kills(x):
+        x = re.sub(r"[\\'\"]", "", x)
+        return (FLEET.search(x) and re.search(r"(?<![\w-])--te[a-z-]*|cli-input", x)
+                and re.search(r"(?<![\w-])(sfr|fleet)-[0-9a-f]|\$|`|xargs|cli-input", x, re.I))
+    shell_reads = shell_reads_text(cmds, fpg)
+    for w in cmds:
+        if not any(FLEET.search(x) for x in w) or is_mention(w, shell_reads, fpg):
+            continue
+        # the CLI accepts a shortened option: `--terminate-inst`
+        if any(FLEET.fullmatch(x) for x in w) and any(re.match(r"--t(e[a-z-]*)?(=|$)|--cli-input", x) for x in w) and \
+                not ("--dry-run" in w and "--no-dry-run" not in w):
+            return True
+        if any(text_kills(x) for x in w if not FLEET.fullmatch(x)):
+            return True
+    return shell_reads and any(text_kills(b) for b in bodies)
+
 
 def scan(joined, plain, fpg):
     """(terminate commands as word lists, hidden): `hidden` is true when a terminate the scanner cannot read as plain
@@ -72,18 +135,14 @@ def scan(joined, plain, fpg):
     variable (`X='aws ec2 terminate-instances …'; $X`), piped into a shell, set as an alias, or in a heredoc fed to a
     shell. Raises on a scanner failure (the caller refuses)."""
     cmds, bodies = fpg.Scanner(joined).run()
-    shell_reads = any(fpg.base(x) in (fpg.STDIN_SHELLS - {"sudo", "su"}) | {"alias", "function", "eval", "source", "."}
-                      for w in cmds for x in w)
+    shell_reads = shell_reads_text(cmds, fpg)
     terms, hidden = [], False
     for w in cmds:
         if not any("terminate-instances" in x for x in w):
             continue
-        k = 0
-        while k < len(w) and (w[k] == "{" or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[k], re.S)):
-            k += 1
-        if k < len(w) and fpg.base(w[k]) in TEXT_CMDS and fpg.base(w[k]) not in fpg.STRING_RUNNERS and \
-                not shell_reads and not (fpg.base(w[k]) == "git" and any("alias." in x for x in w)):
-            continue  # a mention: grep, a commit message, an echo nobody runs
+        if is_mention(w, shell_reads, fpg):
+            continue
+        k = after_env(w)
         if "terminate-instances" in w[k:]:
             terms.append(w[k:])
         if any("terminate-instances" in x and x != "terminate-instances" and HOLDS_COMMAND.search(x) for x in w):
@@ -119,7 +178,7 @@ def decide(data):
     cmd = str(inp.get("command", "")) if isinstance(inp, dict) else ""
     joined = re.sub(r"\\\r?\n", "", cmd)  # bash joins a backslash-newline before anything else
     plain = re.sub(r"[\\'\"]", "", joined)
-    if not EC2.search(plain) or "erminate" not in plain:
+    if ("erminate" not in plain and "-fleet" not in plain) or not EC2.search(plain):
         return None
     try:
         fpg = load_scanner()
@@ -137,6 +196,11 @@ def decide(data):
         if EC2.search(bare) and (BUILT.search(outer) or BUILT.search(bare) or (ansi and not literal)):
             return deny("an ec2 terminate whose command word or ids the shell builds (`terminate-${…}`, `$'\\x74…'`, "
                         "`$(…)`). Write `aws ec2 terminate-instances --instance-ids i-…` out literally.")
+        if "-fleet" in plain and fleet_kills(cmds, bodies, fpg):
+            return deny("a fleet cancel that also terminates the fleet's instances, whose ids are not in the command, so "
+                        "the protected list cannot be checked. Cancel with `--no-terminate-instances`, print the "
+                        "fleet's instance ids, then run `aws ec2 terminate-instances --instance-ids i-…` with the ids "
+                        "written out literally.")
         if "terminate-instances" not in plain:
             return None  # `terminated` in a filter, a mention
         terms, hidden = scan(joined, plain, fpg)

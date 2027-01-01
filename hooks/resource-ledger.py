@@ -22,6 +22,9 @@ Hook modes (event from the input's hook_event_name; always exits 0, silent when 
   things outside the ledger (containers, orphaned Claude shells, servers started from Claude shells), each
   at most once per NOTICE_S (STALE / idle VM: STALE_NOTICE_S). A probe that fails (docker CLI timeout) is
   "unknown": nothing is marked gone and no VM is called idle.
+  The scan itself stops one thing: an orphaned headless Playwright browser that is forgotten(), i.e. the session that
+  started it is gone or quiet for ACTIVE_S, or the starter is unknown and the browser is older than ACTIVE_S. Other
+  leftovers of such sessions are marked FORGOTTEN for Claude to stop.
 
 CLI (session id from $CLAUDE_CODE_SESSION_ID):
   resource-ledger.py scan                      full report, stale or not
@@ -33,11 +36,12 @@ CLI (session id from $CLAUDE_CODE_SESSION_ID):
                          --stop CMD --restore CMD [--for 24h]   adopt something started outside the ledger
 
 Files: $RESOURCE_LEDGER (default ~/.claude/state/resources.jsonl), append-only, one event per line.
-Tests: $RESOURCE_FAKE_DIR holds ps.txt / docker.txt / lsof.txt used instead of running the commands
+Tests: $RESOURCE_FAKE_DIR holds ps.txt / docker.txt / lsof.txt / env.txt used instead of running the commands
 (docker.txt containing FAIL simulates a failed docker CLI).
 """
 import datetime as dt
 import fcntl
+import glob
 import json
 import os
 import re
@@ -47,6 +51,7 @@ import sys
 import time
 import uuid
 
+QUIET_S = 24 * 3600  # a session whose Claude process still runs is in use until it has written nothing for this long
 ACTIVE_S = 2 * 3600  # an owner session whose transcript is older than this is inactive
 EXPIRED_KEEP_ACTIVE_S = 30 * 60  # a VM whose keep ran out, with no container in it: its users count as gone sooner
 DOCKER_USE_PROGS = {"docker", "docker-compose", "colima", "limactl", "lima", "nerdctl"}
@@ -251,12 +256,18 @@ class Probe:
             pid = bp[pid]["ppid"]
         return cmds
 
+    @staticmethod
+    def is_claude(cmd):
+        """A claude session process. The desktop app keeps its binary under "Application Support": a space in the path."""
+        exe = cmd.replace("/Application Support/", "/Application_Support/").split(" ")[0]
+        return os.path.basename(exe) in ("claude", "claude.exe")
+
     def session_root(self):
         """pid of the claude process this hook runs under: walk up from this process, else $CLAUDE_PID."""
         bp, pid, seen = self.by_pid(), os.getppid(), set()
         while pid in bp and pid > 1 and pid not in seen:
             seen.add(pid)
-            if os.path.basename(bp[pid]["cmd"].split(" ")[0]) in ("claude", "claude.exe"):
+            if self.is_claude(bp[pid]["cmd"]):
                 return pid
             pid = bp[pid]["ppid"]
         try:
@@ -268,7 +279,7 @@ class Probe:
         bp, seen = self.by_pid(), set()
         while pid in bp and pid > 1 and pid not in seen:
             seen.add(pid)
-            if os.path.basename(bp[pid]["cmd"].split(" ")[0]) in ("claude", "claude.exe"):
+            if self.is_claude(bp[pid]["cmd"]):
                 return True
             pid = bp[pid]["ppid"]
         return False
@@ -998,14 +1009,81 @@ HEADLESS_ORPHAN_RE = re.compile(r"--user-data-dir=\S*playwright_chromiumdev_prof
 HEADLESS_ORPHAN_MIN_S = 60
 
 
+def _env_text(pid):
+    """Command line plus environment of a process, or "" when macOS hides the environment (Google Chrome does)."""
+    raw = _fake("env.txt")
+    if raw is None:
+        raw = _run(["ps", "-Eww", "-o", "command=", "-p", str(pid)], 2) or ""
+    else:
+        raw = next((l.split(" ", 1)[1] for l in raw.splitlines() if l.startswith(f"{pid} ")), "")
+    return raw if re.search(r"\s(?:HOME|PATH)=", " " + raw) else ""
+
+
+def _session_transcripts(sid):
+    """The session's transcript and its subagents' (a session that waits for an agent writes only there)."""
+    root = os.path.expanduser("~/.claude/projects/*/")
+    return glob.glob(f"{root}{sid}.jsonl") + glob.glob(f"{root}{sid}/subagents/**/*.jsonl", recursive=True)
+
+
+def _wrote_recently(paths, t, within=ACTIVE_S):
+    for tp in paths:
+        try:
+            if t - os.path.getmtime(tp) < within:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def starter(p, probe, state, t, session_id=None):
+    """Who started this process: "active" (a Claude session in use, or an entry somebody keeps), "inactive" (a session
+    that is closed and quiet for ACTIVE_S, or open and quiet for QUIET_S), "claude" (Claude, session unknown) or None
+    (unknown). From the ledger, else from the session id the process inherited in its environment."""
+    for s in state.values():
+        if s["status"] == "running" and any(pid == p["pid"] and abs(start - p["start"]) <= START_TOL_S
+                                            for pid, start in (s.get("check") or {}).get("pids") or []):
+            if kept(s, t) or s.get("session") == session_id or owner_active(s, t):
+                return "active"
+            break
+    else:
+        s = None
+    text = _env_text(p["pid"])
+    sids = re.findall(r"\sCLAUDE_CODE_SESSION_ID=([0-9a-f-]{36})(?=\s|$)", text)
+    if not sids:
+        if s:
+            return "inactive"
+        return "claude" if "/.claude/shell-snapshots/" in p["cmd"] or re.search(r"\sCLAUDECODE=1", text) else None
+    sid = sids[-1]  # the environment follows the command line
+    if sid == session_id:
+        return "active"
+    files = _session_transcripts(sid)
+    if _wrote_recently(files, t):
+        return "active"
+    if p["age"] < ACTIVE_S or _wrote_recently(files, t, QUIET_S):
+        # Its Claude process still runs: the chat waits for an answer or a long job, or goes on under a new session id
+        # (/clear), which its MCP servers never learn.
+        m = re.findall(r"\sCLAUDE_PID=(\d+)|/cc-socks/(\d+)\.sock", text)
+        bp = probe.by_pid()
+        if any(int(a or b) in bp and re.search(r"(?:^|/)claude(?:\.exe)?(?= -|$)", bp[int(a or b)]["cmd"]) for a, b in m):
+            return "active"
+    return "inactive" if files or s else "claude"
+
+
+def forgotten(p, who):
+    """Nobody's any more: its session is gone or quiet; an unknown starter needs a dead parent and ACTIVE_S of age."""
+    return who == "inactive" or (who != "active" and p["ppid"] == 1 and p["age"] > ACTIVE_S)
+
+
 def _headless_orphan(ppid, cmd):
     return ppid == 1 and "--headless" in cmd and "--type=" not in cmd and bool(HEADLESS_ORPHAN_RE.search(cmd))
 
 
-def reap_headless(probe):
-    """Terminate orphaned Playwright headless browsers (main process; its helpers exit with it). Returns the ones
-    actually signalled; each is re-read just before the kill, since the ps snapshot may be seconds old."""
-    cands = [p for p in probe.ps() if p["age"] > HEADLESS_ORPHAN_MIN_S and _headless_orphan(p["ppid"], p["cmd"])]
+def reap_headless(probe, state, t, session_id=None):
+    """Terminate forgotten orphaned Playwright headless browsers (main process; its helpers exit with it). Returns the
+    ones actually signalled; each is re-read just before the kill, since the ps snapshot may be seconds old. One whose
+    session is still in use is left alone and not reported: that session may be about to clean up or look at it."""
+    cands = [p for p in probe.ps() if p["age"] > HEADLESS_ORPHAN_MIN_S and _headless_orphan(p["ppid"], p["cmd"])
+             and forgotten(p, starter(p, probe, state, t, session_id))]
     fake = os.environ.get("RESOURCE_FAKE_DIR")
     done = []
     for p in cands:
@@ -1069,7 +1147,7 @@ def scan(session_id=None, cwd=None, full=False):
     orphans = [p for p in probe.ps() if p["ppid"] == 1 and "/.claude/shell-snapshots/" in p["cmd"]
                and p["age"] > ORPHAN_MIN_S and p["pid"] not in claimed_pids]
     pool = [p for p in probe.ps() if p["ppid"] == 1 and re.search(r"spawn_main|resource_tracker|loky", p["cmd"])]
-    reaped = reap_headless(probe)
+    reaped = reap_headless(probe, state, t, session_id)
     servers = []
     bp = probe.by_pid()
     for pid, addrs in probe.listeners().items():
@@ -1083,6 +1161,14 @@ def scan(session_id=None, cwd=None, full=False):
         stray = p["ppid"] == 1 and INTERPRETERS.match(os.path.basename(exe)) and not exe.startswith(NOT_OURS_PREFIX)
         if from_claude or stray:
             servers.append((p, sorted(set(addrs))[:2]))
+    # Only a process that Claude started is marked; one without a trace of Claude may be the owner's own program.
+    left = {}
+    for p in orphans + pool + [p for p, _ in servers]:
+        # One ps call each: past the budget the rest stays unmarked (nothing is stopped on a guess).
+        who = starter(p, probe, state, t, session_id) if time.time() - t < SCAN_BUDGET_S else None
+        left[p["pid"]] = who is not None and forgotten(p, who)
+    mark = lambda p: "; FORGOTTEN" if left[p["pid"]] else ""
+    key = lambda kind, p: f"{kind}:{p['pid']}:{_h(p['cmd'])}" + (":forgotten" if left[p["pid"]] else "")
     idle_vm = bool(vms) and docker_known and not containers
     # Optional probes stop once SCAN_BUDGET_S is spent, so the hook ends well inside its 15 s timeout.
     in_budget = lambda: time.time() - t < SCAN_BUDGET_S
@@ -1094,9 +1180,9 @@ def scan(session_id=None, cwd=None, full=False):
         stale = [s for s in stale if fresh("stale:" + s["id"], STALE_NOTICE_S)]
         idle_vm = idle_vm and fresh("idle-vm", STALE_NOTICE_S)
         unknown_ct = [c for c in unknown_ct if fresh("ct:" + c["name"])]
-        orphans = [p for p in orphans if fresh(f"orphan:{p['pid']}:{_h(p['cmd'])}")]
-        servers = [(p, a) for p, a in servers if fresh(f"srv:{p['pid']}:{_h(p['cmd'])}")]
-        pool = pool if pool and fresh("pool:" + ",".join(str(p["pid"]) for p in pool)) else []
+        orphans = [p for p in orphans if fresh(key("orphan", p))]
+        servers = [(p, a) for p, a in servers if fresh(key("srv", p))]
+        pool = pool if pool and fresh("pool:" + ",".join(f"{p['pid']}{'f' if left[p['pid']] else ''}" for p in pool)) else []
         if not (stale or unknown_ct or orphans or pool or servers or idle_vm or reaped):
             return None
 
@@ -1124,13 +1210,15 @@ def scan(session_id=None, cwd=None, full=False):
         where = f" ({c['dir']})" if c["dir"] else ""
         out.append(f"- container {c['name']} [{c['image']}] {c['status']}{where}; not in the ledger")
     for p in orphans:
-        out.append(f"- orphaned Claude shell pid {p['pid']}, {ago(p['age'])}, {p['rss'] // 1024} MB: {p['cmd'][-100:]}; not in the ledger")
-    if pool:
-        out.append(f"- {len(pool)} orphaned process-pool worker(s) (spawn_main/loky): pids {' '.join(str(p['pid']) for p in pool[:8])}")
+        out.append(f"- orphaned Claude shell pid {p['pid']}, {ago(p['age'])}, {p['rss'] // 1024} MB: {p['cmd'][-100:]}; not in the ledger{mark(p)}")
+    for group in ([p for p in pool if left[p["pid"]]], [p for p in pool if not left[p["pid"]]]):
+        if group:
+            out.append(f"- {len(group)} orphaned process-pool worker(s) (spawn_main/loky): pids "
+                       f"{' '.join(str(p['pid']) for p in group[:8])}{mark(group[0])}")
     if reaped:
         out.append("- " + reap_line)
     for p, addrs in servers[:6]:
-        out.append(f"- server pid {p['pid']} on {', '.join(addrs)}, {ago(p['age'])}: {p['cmd'][:100]}; not in the ledger")
+        out.append(f"- server pid {p['pid']} on {', '.join(addrs)}, {ago(p['age'])}: {p['cmd'][:100]}; not in the ledger{mark(p)}")
     if full or stale:
         for s in active_l:
             out.append(f"- in use {s['id']} {s['kind']}: {s['cmd'][:80]} (owner session active)")
@@ -1141,15 +1229,15 @@ def scan(session_id=None, cwd=None, full=False):
     out.append(
         "Per CLAUDE.md 'Clean up processes you started': pause a STALE entry this task does not need with its stop "
         f"command (data stays) and record `{SELF} stopped <id>`; an IDLE Docker VM the ledger started gets its stop "
-        "command. Anything not in the ledger (an IDLE VM included): name it once in your closing message with a "
-        f"recommendation, stop it only after the owner's yes, or `{SELF} add ... --why` it if it stays. "
-        "Never remove volumes, images or data without asking.")
+        "command. Outside the ledger: stop what is marked FORGOTTEN (left by a Claude session that is closed, or "
+        "silent for a day) without asking and report it; the rest (the owner's own programs, a live session's process, a "
+        f"container, an IDLE VM) only name once, or `{SELF} add ... --why` it if it stays.")
     if not full:
         mark_noticed(["stale:" + s["id"] for s in stale] + (["idle-vm"] if idle_vm else []) +
                      ["ct:" + c["name"] for c in unknown_ct] +
-                     [f"orphan:{p['pid']}:{_h(p['cmd'])}" for p in orphans] +
-                     [f"srv:{p['pid']}:{_h(p['cmd'])}" for p, _ in servers] +
-                     (["pool:" + ",".join(str(p["pid"]) for p in pool)] if pool else []))
+                     [key("orphan", p) for p in orphans] +
+                     [key("srv", p) for p, _ in servers] +
+                     (["pool:" + ",".join(f"{p['pid']}{'f' if left[p['pid']] else ''}" for p in pool)] if pool else []))
     return "\n".join(out)
 
 
